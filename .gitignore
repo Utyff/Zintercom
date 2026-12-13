@@ -42,6 +42,7 @@ Backup*
 *.bin
 *.elf
 *.map
+*.dnx
 
 # Trash files
 *.bak
@@ -56,4 +57,5 @@ Source/version.c
 !.vscode/
 .vscode/settings.json
 firmwares/*
-
+.idea/
+cmake-build-debug/

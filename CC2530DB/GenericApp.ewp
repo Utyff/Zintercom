@@ -9,9 +9,9 @@
         <debug>1</debug>
         <settings>
             <name>General</name>
-            <archiveVersion>4</archiveVersion>
+            <archiveVersion>5</archiveVersion>
             <data>
-                <version>9</version>
+                <version>10</version>
                 <wantNonLocal>1</wantNonLocal>
                 <debug>1</debug>
                 <option>
@@ -281,6 +281,18 @@
                     <name>OGChipConfigPath</name>
                     <state>$TOOLKIT_DIR$\config\devices\Texas Instruments\CC25xx\3x\CC2530F256.i51</state>
                 </option>
+                <option>
+                    <name>PCReadOnly</name>
+                    <state>0</state>
+                </option>
+                <option>
+                    <name>Ext2ExcludeBank0</name>
+                    <state>0</state>
+                </option>
+                <option>
+                    <name>AlternativeSfrAddresses</name>
+                    <state></state>
+                </option>
             </data>
         </settings>
         <settings>
@@ -307,6 +319,8 @@
                     <name>CCDefines</name>
                     <state>HAL_BOARD_CHDTECH_DEV</state>
                     <state>ZIC_BATTERY_MODE</state>
+                    <state>HAL_PA_LNA_CC2592</state>
+                    <state>APP_TX_POWER=TX_PWR_PLUS_19</state>
                 </option>
                 <option>
                     <name>CCPreprocFile</name>
@@ -1151,9 +1165,9 @@
         <debug>1</debug>
         <settings>
             <name>General</name>
-            <archiveVersion>4</archiveVersion>
+            <archiveVersion>5</archiveVersion>
             <data>
-                <version>9</version>
+                <version>10</version>
                 <wantNonLocal>1</wantNonLocal>
                 <debug>1</debug>
                 <option>
@@ -1423,6 +1437,18 @@
                     <name>OGChipConfigPath</name>
                     <state>$TOOLKIT_DIR$\config\devices\Texas Instruments\CC25xx\3x\CC2530F256.i51</state>
                 </option>
+                <option>
+                    <name>PCReadOnly</name>
+                    <state>0</state>
+                </option>
+                <option>
+                    <name>Ext2ExcludeBank0</name>
+                    <state>0</state>
+                </option>
+                <option>
+                    <name>AlternativeSfrAddresses</name>
+                    <state></state>
+                </option>
             </data>
         </settings>
         <settings>
@@ -1448,6 +1474,8 @@
                 <option>
                     <name>CCDefines</name>
                     <state>HAL_BOARD_CHDTECH_DEV</state>
+                    <state>HAL_PA_LNA_CC2592</state>
+                    <state>APP_TX_POWER=TX_PWR_PLUS_19</state>
                 </option>
                 <option>
                     <name>CCPreprocFile</name>
@@ -2292,9 +2320,9 @@
         <debug>0</debug>
         <settings>
             <name>General</name>
-            <archiveVersion>4</archiveVersion>
+            <archiveVersion>5</archiveVersion>
             <data>
-                <version>9</version>
+                <version>10</version>
                 <wantNonLocal>1</wantNonLocal>
                 <debug>0</debug>
                 <option>
@@ -2563,6 +2591,18 @@
                 <option>
                     <name>OGChipConfigPath</name>
                     <state>$TOOLKIT_DIR$\config\devices\Texas Instruments\CC25xx\3x\CC2530F256.i51</state>
+                </option>
+                <option>
+                    <name>PCReadOnly</name>
+                    <state>0</state>
+                </option>
+                <option>
+                    <name>Ext2ExcludeBank0</name>
+                    <state>0</state>
+                </option>
+                <option>
+                    <name>AlternativeSfrAddresses</name>
+                    <state></state>
                 </option>
             </data>
         </settings>
@@ -3434,9 +3474,9 @@
         <debug>0</debug>
         <settings>
             <name>General</name>
-            <archiveVersion>4</archiveVersion>
+            <archiveVersion>5</archiveVersion>
             <data>
-                <version>9</version>
+                <version>10</version>
                 <wantNonLocal>1</wantNonLocal>
                 <debug>0</debug>
                 <option>
@@ -3705,6 +3745,18 @@
                 <option>
                     <name>OGChipConfigPath</name>
                     <state>$TOOLKIT_DIR$\config\devices\Texas Instruments\CC25xx\3x\CC2530F256.i51</state>
+                </option>
+                <option>
+                    <name>PCReadOnly</name>
+                    <state>0</state>
+                </option>
+                <option>
+                    <name>Ext2ExcludeBank0</name>
+                    <state>0</state>
+                </option>
+                <option>
+                    <name>AlternativeSfrAddresses</name>
+                    <state></state>
                 </option>
             </data>
         </settings>
@@ -4575,9 +4627,9 @@
         <debug>0</debug>
         <settings>
             <name>General</name>
-            <archiveVersion>4</archiveVersion>
+            <archiveVersion>5</archiveVersion>
             <data>
-                <version>9</version>
+                <version>10</version>
                 <wantNonLocal>1</wantNonLocal>
                 <debug>0</debug>
                 <option>
@@ -4846,6 +4898,18 @@
                 <option>
                     <name>OGChipConfigPath</name>
                     <state>$TOOLKIT_DIR$\config\devices\Texas Instruments\CC25xx\3x\CC2530F256.i51</state>
+                </option>
+                <option>
+                    <name>PCReadOnly</name>
+                    <state>0</state>
+                </option>
+                <option>
+                    <name>Ext2ExcludeBank0</name>
+                    <state>0</state>
+                </option>
+                <option>
+                    <name>AlternativeSfrAddresses</name>
+                    <state></state>
                 </option>
             </data>
         </settings>
@@ -5719,9 +5783,9 @@
         <debug>0</debug>
         <settings>
             <name>General</name>
-            <archiveVersion>4</archiveVersion>
+            <archiveVersion>5</archiveVersion>
             <data>
-                <version>9</version>
+                <version>10</version>
                 <wantNonLocal>1</wantNonLocal>
                 <debug>0</debug>
                 <option>
@@ -5990,6 +6054,18 @@
                 <option>
                     <name>OGChipConfigPath</name>
                     <state>$TOOLKIT_DIR$\config\devices\Texas Instruments\CC25xx\3x\CC2530F256.i51</state>
+                </option>
+                <option>
+                    <name>PCReadOnly</name>
+                    <state>0</state>
+                </option>
+                <option>
+                    <name>Ext2ExcludeBank0</name>
+                    <state>0</state>
+                </option>
+                <option>
+                    <name>AlternativeSfrAddresses</name>
+                    <state></state>
                 </option>
             </data>
         </settings>
@@ -6862,9 +6938,9 @@
         <debug>0</debug>
         <settings>
             <name>General</name>
-            <archiveVersion>4</archiveVersion>
+            <archiveVersion>5</archiveVersion>
             <data>
-                <version>9</version>
+                <version>10</version>
                 <wantNonLocal>1</wantNonLocal>
                 <debug>0</debug>
                 <option>
@@ -7133,6 +7209,18 @@
                 <option>
                     <name>OGChipConfigPath</name>
                     <state>$TOOLKIT_DIR$\config\devices\Texas Instruments\CC25xx\3x\CC2530F256.i51</state>
+                </option>
+                <option>
+                    <name>PCReadOnly</name>
+                    <state>0</state>
+                </option>
+                <option>
+                    <name>Ext2ExcludeBank0</name>
+                    <state>0</state>
+                </option>
+                <option>
+                    <name>AlternativeSfrAddresses</name>
+                    <state></state>
                 </option>
             </data>
         </settings>
@@ -8006,9 +8094,9 @@
         <debug>0</debug>
         <settings>
             <name>General</name>
-            <archiveVersion>4</archiveVersion>
+            <archiveVersion>5</archiveVersion>
             <data>
-                <version>9</version>
+                <version>10</version>
                 <wantNonLocal>1</wantNonLocal>
                 <debug>0</debug>
                 <option>
@@ -8277,6 +8365,18 @@
                 <option>
                     <name>OGChipConfigPath</name>
                     <state>$TOOLKIT_DIR$\config\devices\Texas Instruments\CC25xx\3x\CC2530F256.i51</state>
+                </option>
+                <option>
+                    <name>PCReadOnly</name>
+                    <state>0</state>
+                </option>
+                <option>
+                    <name>Ext2ExcludeBank0</name>
+                    <state>0</state>
+                </option>
+                <option>
+                    <name>AlternativeSfrAddresses</name>
+                    <state></state>
                 </option>
             </data>
         </settings>

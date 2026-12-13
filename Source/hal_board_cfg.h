@@ -51,9 +51,9 @@
  */
 
 #if defined (HAL_BOARD_CHDTECH_DEV)
-  #define HAL_NUM_LEDS            1
+  #define HAL_NUM_LEDS            4
 #elif defined(HAL_BOARD_TARGET)
-  #define HAL_NUM_LEDS            1
+  #define HAL_NUM_LEDS            4
 #else
   #error Unknown Board Indentifier
 #endif
@@ -97,23 +97,33 @@
   #define HANDSET_DDR       P0DIR
   #define HANDSET_SSR       P0SEL
 
+  // Income ring - P0_0
+  #define KEY_INCOME_PORT HAL_KEY_PORT0
+  #define HAL_KEY_P0_INPUT_PINS BV(0)
+  #define HAL_KEY_P0_INPUT_PINS_EDGE HAL_KEY_RISING_EDGE
+  // Button - P2_0
+  #define KEY1_PORT HAL_KEY_PORT2
+  #define HAL_KEY_P2_INPUT_PINS BV(0)
+  #define HAL_KEY_P2_INPUT_PINS_EDGE HAL_KEY_FALLING_EDGE
+  #define INT_HEAP_LEN 2200//2256
+
 #elif defined(HAL_BOARD_CHDTECH_DEV)
 //blue//d3
-  #define LED1_BV           BV(4)
-  #define LED1_SBIT         P1_4
+  #define LED1_BV           BV(7)
+  #define LED1_SBIT         P1_7
   #define LED1_DDR          P1DIR
-  #define LED1_POLARITY     ACTIVE_LOW
+  #define LED1_POLARITY     ACTIVE_HIGH
 //green//d2
-  #define LED2_BV           BV(1)
-  #define LED2_SBIT         P1_1
+  #define LED2_BV           BV(6)
+  #define LED2_SBIT         P1_6
   #define LED2_DDR          P1DIR
-  #define LED2_POLARITY     ACTIVE_LOW
+  #define LED2_POLARITY     ACTIVE_HIGH
 //red//d1
-  #define LED3_BV           BV(0)
-  #define LED3_SBIT         P1_0
+  #define LED3_BV           BV(5)
+  #define LED3_SBIT         P1_5
   #define LED3_DDR          P1DIR
-  #define LED3_POLARITY     ACTIVE_LOW
-//ex
+  #define LED3_POLARITY     ACTIVE_HIGH
+// old led
   #define LED4_BV           BV(4)
   #define LED4_SBIT         P0_4
   #define LED4_DDR          P0DIR
@@ -133,6 +143,24 @@
   #define HANDSET_PIN       P1_3
   #define HANDSET_DDR       P1DIR
   #define HANDSET_SSR       P1SEL
+
+  // Income ring - P0_1
+  #define KEY_INCOME_PORT HAL_KEY_PORT0
+  #define HAL_KEY_P0_INPUT_PINS BV(0)
+  #define HAL_KEY_P0_INPUT_PINS_EDGE HAL_KEY_RISING_EDGE
+  // Button - P2_0
+  #define KEY1_PORT HAL_KEY_PORT2
+  #define HAL_KEY_P2_INPUT_PINS BV(0)
+  #define HAL_KEY_P2_INPUT_PINS_EDGE HAL_KEY_FALLING_EDGE
+  #define DO_DEBUG_UART
+  #define INT_HEAP_LEN 2060
+#endif
+
+// Debug out to P03
+#if defined( DO_DEBUG_UART )
+  #define HAL_UART TRUE
+  #define HAL_UART_DMA 0
+  #define HAL_UART_ISR 1
 #endif
 
 #define BLUE_LED            HAL_LED_1

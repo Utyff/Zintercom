@@ -1,46 +1,25 @@
-
 #include "AF.h"
 #include "OSAL.h"
-#include "OSAL_Clock.h"
 #include "OSAL_PwrMgr.h"
 #include "ZComDef.h"
 #include "ZDApp.h"
-#include "ZDObject.h"
-#include "math.h"
 
-#include "nwk_util.h"
 #include "zcl.h"
 #include "zcl_app.h"
-#include "zcl_diagnostic.h"
 #include "zcl_general.h"
-#include "zcl_ms.h"
 
 #include "bdb.h"
 #include "bdb_interface.h"
-#include "bdb_touchlink.h"
-#include "bdb_touchlink_target.h"
-
-#include "gp_interface.h"
-
-#include "Debug.h"
-
 #include "OnBoard.h"
 
-#include "commissioning.h"
-#include "factory_reset.h"
-/* HAL */
-
-#include "hal_drivers.h"
+#include "hal_led.h"
 
 #include "hal_key.h"
-#include "hal_led.h"
-#include "hal_adc.h"
-
+#include "factory_reset.h"
+#include "Debug.h"
 #include "utils.h"
-
 #include "battery.h"
 
-#include "version.h"
 
 /*********************************************************************
  * MACROS
@@ -70,12 +49,10 @@ static byte showSound = false;
 /*********************************************************************
  * GLOBAL FUNCTIONS
  */
-//void user_delay_ms(uint32_t period);
-//void user_delay_ms(uint32_t period) { MicroWait(period * 1000); }
+
 /*********************************************************************
  * LOCAL VARIABLES
  */
-
 
 /*********************************************************************
  * LOCAL FUNCTIONS
@@ -295,7 +272,6 @@ uint16 zclApp_event_loop(uint8 task_id, uint16 events) {
 
 static void zclApp_RingRun(void) {
     LREP("zclApp_State.State %d\r\n", zclApp_State.State);
-    uint32 timeRingStart = osal_GetSystemClock();
     // timeout for next ring step
     // 250 - default ring timeout in Never mode
     uint32 timeout_value = 250;
@@ -549,6 +525,3 @@ static void zclApp_RestoreAttributesFromNV(void) {
         osal_nv_read(NW_APP_CONFIG, 0, sizeof(application_config_t), &zclApp_Config);
     }
 }
-
-/****************************************************************************
-****************************************************************************/
