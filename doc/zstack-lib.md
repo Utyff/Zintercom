@@ -44,8 +44,8 @@ ProcessBootCounter`) и откладывает очистку NV, чтобы н�
 линейной шкалой от `VOLTAGE_MIN` до `VOLTAGE_MAX`, обновление переменных
 `zclBattery_Voltage`/`zclBattery_PercentageRemainig`, отправка ZCL report в
 атрибуты Power Config (`ATTRID_POWER_CFG_BATTERY_VOLTAGE`,
-`ATTRID_POWER_CFG_BATTERY_PERCENTAGE_REMAINING`). Вызывается также из
-`zclApp_RingEnd` после каждого звонка, чтобы данные обновлялись сразу.
+`ATTRID_POWER_CFG_BATTERY_PERCENTAGE_REMAINING`). В приложении вызывается из
+`zclApp_ReadWriteAuthCB` при каждом чтении/записи атрибута (battery mode).
 Подключается в сборку только при `ZIC_BATTERY_MODE`.
 
 ### 1.5. `Debug.c` — отладочный вывод

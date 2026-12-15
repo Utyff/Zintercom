@@ -26,7 +26,9 @@ extern "C" {
 #define APP_TALK_START_EVT 0x0040
 #define APP_WORK_LED_EVT 0x0080
 #define APP_BTN_DOUBLE_EVT 0x0100
+#if defined( ZIC_BATTERY_MODE )
 #define APP_GOTO_SLEEP_EVT 0x0200
+#endif
 
 /*********************************************************************
  * MACROS
@@ -89,7 +91,7 @@ typedef enum {
 
 typedef struct {
     WorkMode_t ModeOpen;
-    uint8 ModeSound;   
+    uint8 ModeSound;       // ModeSound: true - sound enabled, false - sound disabled
     uint8 TimeRing;
     uint8 TimeTalk;
     uint8 TimeOpen;

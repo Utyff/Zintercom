@@ -47,7 +47,8 @@ Zintercom — прошивка Zigbee-устройства (CC2530, Z-Stack 3.0.
    (`APP_RING_RUN_EVT`, `APP_RING_STOP_EVT`).
 3. Кнопка `P2_0`: короткий клик — смена `ModeOpen`; двойной клик — переключение
    `ModeSound`; удержание (>2 с) — сброс режимов или прерывание звонка;
-   долгое удержание (~10 с) — factory reset.
+   долгое удержание (10 с) — factory reset. Если устройство не подключено к Zigbee сети,
+   удержание (1 с) — factory reset.
 4. Обработчик внутренних сообщений — `zclApp_event_loop()`; все внутренние события
    приложения объявлены в `Source/zcl_app.h`.
 5. Изменённые атрибуты отправляются в z2m через BDB reporting
@@ -74,8 +75,9 @@ zclApp → commissioning → factory resetter → battery`) и функцию `o
 - обработка входов — звонок запускает сценарий и шлёт On/Off On, кнопка считается кликами;
 - конечный автомат звонка `Idle → Ring → Talk → Open → Idle` с таймаутами из конфига и управлением реле;
 - логика кнопки (смена `ModeOpen`, `ModeSound`, удержание — сброс/прерывание);
-- LED-индикация и уход в sleep (battery mode: `PWRMGR_HOLD/PWRMGR_CONSERVE`,
-  флаги `isRingOn`/`isLedOn`, `ZMacSetTransmitPower(TX_PWR_PLUS_4)`);
+- LED-индикация и уход в sleep (battery mode: таймер `APP_GOTO_SLEEP_EVT`,
+  продление работы через `zclApp_KeepWork()` / `KEEP_WORK_TIME`,
+  `PWRMGR_HOLD/PWRMGR_CONSERVE`, `ZMacSetTransmitPower(TX_PWR_PLUS_4)`);
 - отчёты атрибутов и хранение конфига в NV (item 0x0402).
 
 **Подробное описание — в [zcl_app.md](zcl_app.md).

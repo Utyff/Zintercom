@@ -6,71 +6,76 @@
 
 Ключевые элементы:
 
-- `isRingOn` / `isLedOn` (`zcl_app.c:40-41`) — флаги активности;
-- `PWRMGR_HOLD` / `PWRMGR_CONSERVE` — состояния OSAL power manager (`POWER_SAVING` включён в `Source/preinclude.h:41`);
-- переходы делают только `zclApp_HandleKeys()` (звонок), `zclApp_RingEnd()` и `zclApp_WorkWithLEDs()`.
+- `KEEP_WORK_TIME` (`zcl_app.c:44`, 5000 мс) — окно бодрствования перед сном.
+  Комментом помечено, что должно быть больше `FACTORY_RESET_HOLD_TIME_LONG`
+  (`Source/preinclude.h:45`, 10000 мс) — **сейчас это не так, см. замечания**;
+- `zclApp_KeepWork()` (`zcl_app.c:158`) — «продлить работу»: выставляет
+  `PWRMGR_HOLD` и перезапускает отложенный `APP_GOTO_SLEEP_EVT`;
+- `APP_GOTO_SLEEP_EVT` (`Source/zcl_app.h`, 0x0200, объявлен только в
+  battery-конфигурации) — событие-таймер ухода в сон;
+- `PWRMGR_HOLD` / `PWRMGR_CONSERVE` — состояния OSAL power manager (`POWER_SAVING` включён в `Source/preinclude.h`).
+- При включении режима «без звука» постоянное потребление тока составляет ~3 мА т.к. включены 2 оптрона - CATCH и HANDSET.
+  В этом режиме батарейки типа AAA прослужат 1–2 месяца.
 
 ## Граф состояний (Mermaid)
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Sleep
+    [*] --> Boot
 
-    state Sleep {
-        S: PWRMGR_CONSERVE<br/>isLedOn=false, isRingOn=false<br/>MCU засыпает между событиями
-    }
+    Boot --> Work: zclApp_Init<br/>→ zclApp_KeepWork()<br/>(PWRMGR_HOLD + APP_GOTO_SLEEP_EVT, 5 с)
 
     state Work {
-        [*] --> Active
-        Active: PWRMGR_HOLD<br/>MCU не засыпает
+        W: PWRMGR_HOLD<br/>MCU не засыпает
     }
 
-    Sleep --> Work: звонок P0_0 press<br/>(HandleKeys: PWRMGR_HOLD,<br/>isRingOn=true, запуск Ring sequence)
-    Sleep --> Work: кнопка P2_0 press<br/>(wake по ISR hal_key,<br/>APP_BTN_*_EVT → WorkWithLEDs:<br/>isLedOn=true, PWRMGR_HOLD)
+    Work --> Work: любое действие пользователя<br/>(звонок P0_0 / кнопка P2_0):<br/>zclApp_KeepWork() — перезапуск таймера 5 с
 
-    note right of Work
-        Рабочие события держат HOLD:
-        - Ring sequence (таймеры RING_RUN/RING_STOP)
-        - LED-событие APP_WORK_LED_EVT (2 сек)
-        - APP_REPORT_EVT, APP_SAVE_ATTRS_EVT
-    end note
+    state Decision {
+        D: APP_GOTO_SLEEP_EVT сработал<br/>проверка State
+    }
 
-    Work --> Sleep: WorkWithLEDs через 2 сек<br/>(isLedOn=true→false: LED off,<br/>isRingOn==false → PWRMGR_CONSERVE)
-    Work --> Sleep: RingEnd<br/>(isRingOn=false и isLedOn==false<br/>→ PWRMGR_CONSERVE)
+    Work --> Decision: таймаут KEEP_WORK_TIME (5 с) без действий
 
-    note right of Sleep
-        Work→Sleep НЕ происходит, если
-        isRingOn==true (идёт звонок):
-        LED гаснут, но HOLD сохраняется
-        до RingEnd
-    end note
+    Decision --> Sleep: State == Idle<br/>(LED off, PWRMGR_CONSERVE)
+    Decision --> Work: State != Idle<br/>(звонок идёт — перезапуск<br/>APP_GOTO_SLEEP_EVT ещё на 5 с)
+
+    state Sleep {
+        S: PWRMGR_CONSERVE<br/>MCU засыпает между событиями<br/>LED погашены
+    }
+
+    Sleep --> Work: звонок P0_0 или кнопка P2_0<br/>(wake по ISR hal_key →<br/>KEY_CHANGE → zclApp_KeepWork)
 ```
 
 ## Таблица переходов
 
 | № | Событие / триггер | Переход | Функция | Условия |
 |---|---|---|---|---|
-| 1 | Звонок: P0_0 (`KEY_INCOME_PORT`), `HAL_KEY_PRESS`, `State == Idle` | Sleep → Work | `zclApp_HandleKeys` (`zcl_app.c:165-166`) | `PWRMGR_HOLD`, `isRingOn = true`; запускает Ring sequence (`APP_RING_RUN_EVT` 50 мс) и `APP_RING_STOP_EVT` (`TimeBell` сек) |
-| 2 | Кнопка P2_0 press/release | Sleep → Work | ISR `hal_key` → `KEY_CHANGE` → `zclApp_HandleKeys` → таймеры `APP_BTN_CLICK/DOUBLE/HOLD_EVT` | пробуждение по прерыванию; `APP_WORK_LED_EVT` (50 мс) → `WorkWithLEDs`: `isLedOn=true`, `PWRMGR_HOLD`, повторный `APP_WORK_LED_EVT` через 2000 мс |
-| 3 | `APP_WORK_LED_EVT` при `isLedOn == true` | Work → Sleep | `zclApp_WorkWithLEDs` (`zcl_app.c:412-419`) | гасит все LED (`HAL_LED_OFF`), `isLedOn=false`; **если `isRingOn == false`** → `PWRMGR_CONSERVE` |
-| 4 | `APP_WORK_LED_EVT` при `isLedOn == false` | Stay Work | `zclApp_WorkWithLEDs` (`zcl_app.c:421-423`) | включает LED, `isLedOn=true`, `PWRMGR_HOLD`, таймер 2 сек (период подсветки) |
-| 5 | Завершение звонка | Work → Sleep | `zclApp_RingEnd` (`zcl_app.c:395-397`) | `isRingOn=false`; если `isLedOn==false` (LED уже погашены) → сразу `PWRMGR_CONSERVE` |
-| 6 | Ring sequence идёт (`isRingOn == true`) | Stay Work | `WorkWithLEDs` | подсветка LED гаснет, но `CONSERVE` **не** выставляется — HOLD держится до `RingEnd` |
+| 1 | Инициализация задачи | Boot → Work | `zclApp_Init` → `zclApp_KeepWork` (`zcl_app.c:129`) | battery-режим: `PWRMGR_HOLD`, таймер `APP_GOTO_SLEEP_EVT` через `KEEP_WORK_TIME` |
+| 2 | Звонок: P0_0 (`KEY_INCOME_PORT`) press/release | Stay Work | `zclApp_HandleKeys` (`zcl_app.c:176`) | в начале обработчика — `zclApp_KeepWork()`: HOLD + перезапуск 5-сек таймера |
+| 3 | Кнопка P2_0 press/release | Sleep → Work | ISR `hal_key` → `KEY_CHANGE` → `zclApp_HandleKeys` | пробуждение по прерыванию; `zclApp_KeepWork()` продлевает работу |
+| 4 | `APP_GOTO_SLEEP_EVT` при `State == Idle` | Work → Sleep | `zclApp_event_loop` (`zcl_app.c:315-323`) | `HalLedSet(HAL_LED_ALL, OFF)`, `PWRMGR_CONSERVE` |
+| 5 | `APP_GOTO_SLEEP_EVT` при `State != Idle` | Stay Work | `zclApp_event_loop` | звонок активен — перезапуск `APP_GOTO_SLEEP_EVT` ещё на `KEEP_WORK_TIME` |
 
 ## Замечания по коду
 
-- **Единственная точка входа в сон** — `PWRMGR_CONSERVE`, выставляется в двух местах:
-  `WorkWithLEDs` (по таймеру 2 сек после подсветки) и `RingEnd` (если LED уже не горят).
-- **Флаг `isRingOn`** — «предохранитель» от сна во время звонка: без него LED-логика
-  усыпила бы устройство посреди Ring sequence. Снимается только в `RingEnd`.
-- **Флаг `isLedOn`** — состояние 2-секундной подсветки LED; цикл:
-  `WorkWithLEDs(false) → HOLD + LED on → через 2000 мс WorkWithLEDs(true) → LED off + CONSERVE`.
-- `PWRMGR_HOLD` при звонке (`HandleKeys`) дублируется с `WorkWithLEDs` — звонок стартует,
-  LED-событие ещё не успело выставить HOLD.
-- Сетевой вариант (`!ZIC_BATTERY_MODE`) — блок power management вырезан компилятором,
-  приложение сном не управляет.
-- Компиляция только в battery-конфигурации: `HAL_BOARD_CHDTECH_DEV` + `ZIC_BATTERY_MODE`
-  (`Source/preinclude.h`).
+- **Единственная точка входа в сон** — `APP_GOTO_SLEEP_EVT` при `State == Idle`
+  (единственный вызов `PWRMGR_CONSERVE` в battery-режиме).
+- **`zclApp_KeepWork()`** вызывается из двух мест: `zclApp_Init` (стартовое окно
+  5 с) и `zclApp_HandleKeys` (нажатие кнопки или входящий звонок). Zigbee-активность
+  (приём сообщений, ZCL-команды) сон **не** продлевает — end device во сне
+  буферизуется родительским роутером, сообщения доставятся при следующем пробуждении.
+- **Защита от сна во время звонка** — проверка `zclApp_State.State != Idle`
+  в обработчике `APP_GOTO_SLEEP_EVT`: пока идёт Ring-последовательность
+  (`Ring`/`Talk`/`Open`), таймер просто перезапускается.
+- **`KEEP_WORK_TIME` (5000) < `FACTORY_RESET_HOLD_TIME_LONG` (10000)** —
+  против комментария в `zcl_app.c:42-43`. При удержании кнопки >5 с устройство
+  успевает уйти в CONSERVE до срабатывания factory reset; таймер
+  `FACTORY_RESET_EVT` доживёт во сне и сработает при пробуждении, но логика
+  «держать 10 секунд» нарушается.
+- Сетевой вариант (`!ZIC_BATTERY_MODE`) — весь блок сна вырезан компилятором
+  (`APP_GOTO_SLEEP_EVT` не объявлен в `zcl_app.h`), приложение сном не управляет.
+- Компиляция battery-логики: `HAL_BOARD_CHDTECH_DEV` + `ZIC_BATTERY_MODE` (`Source/preinclude.h`).
 
 ## Связанные файлы
 

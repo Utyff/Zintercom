@@ -7,8 +7,11 @@
 
 ZIC_BATTERY_MODE - На этапе компиляции добавляет/удаляет логику PWRMGR для работы модуля с батарейным питанием:
 - Изменение мощности радиопередатчика - ZMacSetTransmitPower(TX_PWR_PLUS_4)
-- Работа c isRingOn (статус звонка) и isLedOn (задержкой перед уходом в сон для индикации режима работы).
-- Управление сном модуля через osal_pwrmgr_task_state()
+- Таймер сна `APP_GOTO_SLEEP_EVT` (0x0200, объявлен только в battery-конфигурации):
+  после `KEEP_WORK_TIME` (5000 мс) бездействия устройство гасит LED и уходит
+  в `PWRMGR_CONSERVE`; если идёт звонок (`State != Idle`) — таймер перезапускается.
+- Функция `zclApp_KeepWork()` — продление работы (`PWRMGR_HOLD` + перезапуск таймера сна);
+  вызывается из `zclApp_Init` и `zclApp_HandleKeys`.
 
 ## Пины вывода
 | Имя пина | Описание |
@@ -38,7 +41,9 @@ ZIC_BATTERY_MODE - На этапе компиляции добавляет/уд�
    и первичная установка пинов по `ModeSound`.
 5. `zclApp_ControlPinsInit` — `CATCH/ANSWER/HANDSET` (P0_1/P0_2/P0_3) как выходы,
    P0_0 (звонок) как вход.
-6. В `ZIC_BATTERY_MODE` — `ZMacSetTransmitPower(TX_PWR_PLUS_4)`.
+6. В `ZIC_BATTERY_MODE` — `ZMacSetTransmitPower(TX_PWR_PLUS_4)` и
+   `zclApp_KeepWork()` — стартовое окно работы `KEEP_WORK_TIME` (5 с)
+   перед возможным уходом в сон.
 
 Таблица `zclApp_CmdCallbacks` регистрирует только один коллбэк — Basic Reset
 (`zclApp_BasicResetCB`), остальные ZCL-команды не обрабатываются.
@@ -57,18 +62,21 @@ ZIC_BATTERY_MODE - На этапе компиляции добавляет/уд�
 | `APP_BTN_HOLD_EVT` | удержание >2 с → `zclApp_BtnClicks(255)` |
 | `APP_RING_RUN_EVT` | шаг сценария звонка → `zclApp_RingRun()` |
 | `APP_RING_STOP_EVT` | таймаут звонка → `zclApp_RingEnd()`. Возврат статуса - Idle (только если состояние `Ring`) |
-| `APP_TALK_START_EVT` | `zclApp_TalkStart()` → переход на статус Talk|
-| `APP_WORK_LED_EVT` | Вызов `zclApp_WorkWithLEDs()` → обновление LED, уход в sleep |
+| `APP_TALK_START_EVT` | `zclApp_TalkStart()` → переход на статус Talk. Фактически не используется: `zclApp_TalkStart()` вызывается напрямую из `zclApp_RingRun` и `zclApp_BtnClicks` |
+| `APP_WORK_LED_EVT` | Вызов `zclApp_WorkWithLEDs()` → обновление LED (сном не управляет) |
+| `APP_GOTO_SLEEP_EVT` (battery mode) | Если `State == Idle` — гасит все LED и `PWRMGR_CONSERVE` (сон); иначе перезапускает таймер ещё на `KEEP_WORK_TIME` (звонок идёт) |
 
 ## 3. Обработка входов: звонок и кнопка (`zclApp_HandleKeys`)
 
 Единственная точка входа для обоих входов (`hal_key` шлёт `KEY_CHANGE`):
 
+- **В начале обработчика** (battery mode) — `zclApp_KeepWork()`: продление
+  работы (`PWRMGR_HOLD` + перезапуск таймера `APP_GOTO_SLEEP_EVT` на
+  `KEEP_WORK_TIME`). Любое действие пользователя продлевает бодрствование.
 - **Звонок** (`KEY_INCOME_PORT`, P0_0):
   перезапуск `APP_RING_STOP_EVT` с таймаутом `TimeBell * 1000` (звонки
   продлевают окно сценария); по переднему фронту — если состояние `Idle`,
-  в battery-режиме `PWRMGR_HOLD` + `isRingOn = true`, запуск
-  `APP_RING_RUN_EVT` через 50 мс и отправка `zclGeneral_SendOnOff_CmdOn`
+  запуск `APP_RING_RUN_EVT` через 50 мс и отправка `zclGeneral_SendOnOff_CmdOn`
   (уведомление «звонок» для z2m/сценариев).
 - **Кнопка** (`KEY1_PORT`, P2_0):
   сначала `zclFactoryResetter_HandleKeys` (долгое удержание → factory reset),
@@ -99,8 +107,10 @@ ZIC_BATTERY_MODE - На этапе компиляции добавляет/уд�
 - **`zclApp_RingEnd`**: все пины в покой (`CATCH/HANDSET/ANSWER` в исходное),
   остановка `APP_RING_RUN_EVT`, состояние `Idle`, отправка
   `zclGeneral_SendOnOff_CmdOff`, отчёт атрибутов; если режим был `Once` —
-  возврат в `Never` (одноразовый сценарий). В battery-режиме — `zclBattery_Report`,
-  сброс `isRingOn` и возврат к `PWRMGR_CONSERVE`, если LED не горит.
+  возврат в `Never` (одноразовый сценарий). Управлением сном больше не
+  занимается — переход в сон делает `APP_GOTO_SLEEP_EVT` (после завершения
+  звонка `State` становится `Idle`, и ближайший сработавший `APP_GOTO_SLEEP_EVT`
+  усыпляет устройство).
 
 ## 5. Логика кнопки (`zclApp_BtnClicks`)
 
@@ -119,17 +129,13 @@ ZIC_BATTERY_MODE - На этапе компиляции добавляет/уд�
 
 ## 6. LED-индикация (`zclApp_WorkWithLEDs`)
 
-Отложенное событие `APP_WORK_LED_EVT`; в battery-режиме двойная роль:
-если LED горели (`isLedOn`) — выключить их и, если звонок не активен,
-вернуть `PWRMGR_CONSERVE`; иначе включить (`PWRMGR_HOLD`) и через 2 с
-повторить событие (окно подсветки).
+Отложенное событие `APP_WORK_LED_EVT`. Функция **только управляет LED**.
 
-Иначе — отрисовка по текущему состоянию:
+Включение/выключение LED по текущему состоянию:
 
 - `OLD_LED` (LED4): моргание по числу кликов/флагам `showMode`/`showSound`;
 - `GREEN_LED` (LED2): горит при `Always`, мигает бесконечно при `Once`;
-- `RED_LED` (LED3): горит при `Drop`, мигает при любом активном звонке
-  (`State != Idle`);
+- `RED_LED` (LED3): горит при `Drop`, мигает при любом активном звонке (`State != Idle`);
 - `BLUE_LED` (LED1): горит при `ModeSound == false` (звук через динамик).
 
 ## 7. Отчёты и хранение настроек
@@ -138,7 +144,9 @@ ZIC_BATTERY_MODE - На этапе компиляции добавляет/уд�
   `MODESOUND` (при изменении состояния/режима и по таймеру).
 - **`zclApp_ReadWriteAuthCB`** — коллбэк записи атрибутов: возвращает
   `ZSuccess` и отложенно (200 мс) запускает `APP_SAVE_ATTRS_EVT`, т.е. после
-  записи любого атрибута из z2m конфиг сохраняется в NV.
+  записи любого атрибута из z2m конфиг сохраняется в NV. В battery-режиме
+  дополнительно вызывает `zclBattery_Report()` (ADC-замер + отчёт батареи —
+  срабатывает и на чтение, и на запись, по атрибуту за вызов).
 - **`zclApp_SaveAttributesToNV` / `zclApp_RestoreAttributesFromNV`** — запись/
   чтение `application_config_t` в NV item `0x0402` (`NW_APP_CONFIG`).
 - **`zclApp_ConfigInit`** — остановка старого `APP_REPORT_EVT` (при рестарте),
