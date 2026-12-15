@@ -99,12 +99,16 @@
 
   // Income ring - P0_0
   #define KEY_INCOME_PORT HAL_KEY_PORT0
-  #define HAL_KEY_P0_INPUT_PINS BV(0)
+  #define KEY_INCOME_PIN BV(0)
+  #define HAL_KEY_P0_INPUT_PINS KEY_INCOME_PIN
   #define HAL_KEY_P0_INPUT_PINS_EDGE HAL_KEY_RISING_EDGE
   // Button - P2_0
   #define KEY1_PORT HAL_KEY_PORT2
-  #define HAL_KEY_P2_INPUT_PINS BV(0)
+  #define KEY1_PIN BV(0)
+  #define HAL_KEY_P2_INPUT_PINS KEY1_PIN
   #define HAL_KEY_P2_INPUT_PINS_EDGE HAL_KEY_FALLING_EDGE
+
+  // Set OSAL Heap size
   #define INT_HEAP_LEN 2200//2256
 
 #elif defined(HAL_BOARD_CHDTECH_DEV)
@@ -144,16 +148,20 @@
   #define HANDSET_DDR       P1DIR
   #define HANDSET_SSR       P1SEL
 
-  // Income ring - P0_1
+  // KEY_INCOME - Income ring - P0_0
   #define KEY_INCOME_PORT HAL_KEY_PORT0
-  #define HAL_KEY_P0_INPUT_PINS BV(0)
+  #define KEY_INCOME_PIN BV(0)
+  #define HAL_KEY_P0_INPUT_PINS KEY_INCOME_PIN
   #define HAL_KEY_P0_INPUT_PINS_EDGE HAL_KEY_RISING_EDGE
-  // Button - P2_0
+  // KEY1 - Button - P2_0
   #define KEY1_PORT HAL_KEY_PORT2
-  #define HAL_KEY_P2_INPUT_PINS BV(0)
+  #define KEY1_PIN BV(0)
+  #define HAL_KEY_P2_INPUT_PINS KEY1_PIN
   #define HAL_KEY_P2_INPUT_PINS_EDGE HAL_KEY_FALLING_EDGE
+
+  // Set OSAL Heap size
+  #define INT_HEAP_LEN 2048
   #define DO_DEBUG_UART
-  #define INT_HEAP_LEN 2060
 #endif
 
 // Debug out to P03

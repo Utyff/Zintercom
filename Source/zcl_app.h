@@ -26,7 +26,8 @@ extern "C" {
 #define APP_TALK_START_EVT 0x0040
 #define APP_WORK_LED_EVT 0x0080
 #define APP_BTN_DOUBLE_EVT 0x0100
-  
+#define APP_GOTO_SLEEP_EVT 0x0200
+
 /*********************************************************************
  * MACROS
  */
@@ -45,7 +46,6 @@ extern "C" {
 #define POWER_CFG ZCL_CLUSTER_ID_GEN_POWER_CFG
    
 
-
 //Intercom
 #define ZCL_INTERCOM    0x0101
 
@@ -60,18 +60,6 @@ extern "C" {
 
 #define TIMER_RESTART           TRUE
 #define TIMER_START             FALSE
-
-#define ZIC_WORKMODE_NEVER              0
-#define ZIC_WORKMODE_ONCE               1
-#define ZIC_WORKMODE_ALWAYS             2
-#define ZIC_WORKMODE_DROP               3
-
-
-#define ZIC_WORKSTATE_IDLE               0
-#define ZIC_WORKSTATE_RING               1
-#define ZIC_WORKSTATE_TALK               2
-#define ZIC_WORKSTATE_OPEN               3
-#define ZIC_WORKSTATE_DROP               4
 
 #define ZCL_UINT8 ZCL_DATATYPE_UINT8
 #define ZCL_UINT16 ZCL_DATATYPE_UINT16
@@ -96,7 +84,7 @@ typedef enum {
     Ring,
     Talk,
     Open,
-    Droped
+    Dropped // never used as state
 } WorkState_t;
 
 typedef struct {
