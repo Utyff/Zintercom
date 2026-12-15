@@ -1,0 +1,114 @@
+# Модуль `zcl_app_data.c` — ZCL-данные приложения Zintercom
+
+Файл `Source/zcl_app_data.c` — статические определения ZCL-приложения:
+значения атрибутов, simple descriptor, значения по умолчанию и таблица атрибутов
+`zclApp_AttrsFirstEP`. Это источник истины для ZCL-атрибутов устройства;
+z2m-конвертер `converters/DIYRuZ_Zintercom.js` должен быть синхронизирован с этим файлом.
+
+## 1. Simple descriptor (`zclApp_FirstEP`)
+
+| Параметр | Значение |
+|---|---|
+| Endpoint | 1 |
+| Profile | `ZCL_HA_PROFILE_ID` (0x0104, Home Automation) |
+| Device ID | `ZCL_HA_DEVICEID_SIMPLE_SENSOR` (0x0051) |
+| Device version | 2 (`APP_DEVICE_VERSION`) |
+| Flags | 0 (`APP_FLAGS`) |
+| Входящие кластеры (in) | `Basic` |
+| Исходящие кластеры (out) | `ZCL_INTERCOM (0x0101)`, `GEN_ON_OFF (0x0000)` |
+
+Исходящий On/Off используется для отправки команд `On`/`Off` при звонке
+(`zclGeneral_SendOnOff_CmdOn/Off` в `zcl_app.c`) — z2m видит устройство
+«зазвонившим» по On/Off-кластеру и по attribute-report кластера `0x0101`.
+
+## 2. Значения по умолчанию (`application_config_t zclApp_Config`)
+
+| Поле | `DEFAULT_*` | Тип | Смысл |
+|---|---|---|---|
+| `ModeOpen` | `Never` (0) | enum8 | Режим открытия двери: `Never`/`Once`/`Always`/`Drop` |
+| `ModeSound` | `TRUE` | boolean | Звук в слушалке (`true`) или через динамик (`false`) |
+| `TimeRing` | 7 | uint8 | Секунд звонка до ответа |
+| `TimeTalk` | 3 | uint8 | Секунд разговора до открытия |
+| `TimeOpen` | 2 | uint8 | Секунд удержания открытой двери |
+| `TimeBell` | 3 | uint8 | Секунд после последнего звонка до завершения сценария |
+| `TimeReport` | 30 (battery) / 1 (DC) | uint8 | Периодичность report в минутах |
+
+`TimeReport` зависит от питания: в `ZIC_BATTERY_MODE` устройство спит, поэтому
+интервал 30 мин; при сетевом питании — 1 мин.
+
+## 3. Состояние устройства (`device_state_t zclApp_State`)
+
+| Поле | Тип | Значения |
+|---|---|---|
+| `State` | enum8 | `Idle(0)`, `Ring(1)`, `Talk(2)`, `Open(3)`, `Droped(4)` |
+| `pressTime` | uint32 | время нажатия кнопки (для дедбаунса) |
+| `clicks` | uint8 | счётчик кликов кнопки |
+
+## 4. Таблица атрибутов (`zclApp_AttrsFirstEP`)
+
+### 4.1. Basic-кластер (0x0000)
+
+| ID | Атрибут | Тип | Доступ | Источник |
+|---|---|---|---|---|
+| 0x0000 | ZCLVersion | uint8 | R | `zclApp_ZCLVersion` (=1) |
+| 0x0001 | ApplicationVersion | uint8 | R | `zclApp_ApplicationVersion` (=3) |
+| 0x0004 | StackVersion | uint8 | R | `zclApp_StackVersion` (=4) |
+| 0x0005 | HWVersion | uint8 | R | `zclApp_HWRevision` (=1) |
+| 0x0006 | ManufacturerName | char str | R | `xyroe` |
+| 0x0007 | ModelIdentifier | char str | R | `DIY_Zintercom` |
+| 0x000A | DateCode | char str | R | генерируемая дата сборки (`version.c`) |
+| 0x000B | PowerSource | enum8 | R | Battery (`ZIC_BATTERY_MODE`) или DC |
+| 0x4000 | ClusterRevision | uint16 | R | 0x0002 |
+| 0x500A | SoftwareBuildID | char str | R | та же дата, что и DateCode |
+
+### 4.2. Power Config-кластер (0x0001)
+
+| ID | Атрибут | Тип | Доступ | Источник |
+|---|---|---|---|---|
+| 0x0020 | BatteryVoltage | uint8 | RR | `zclBattery_Voltage` (mV, из ADC через `MULTI`) |
+| 0x0021 | BatteryPercentageRemaining | uint8 | RR | `zclBattery_PercentageRemainig` |
+
+Доступны только в battery-варианте сборки (условно закомментированы в таблице,
+но при `ZIC_BATTERY_MODE` заполняются из `bettery.c`). Значения пересчитываются
+в `zclBattery_Report` (`zstack-lib/bettery.c`) по шкале `VOLTAGE_MIN=2.0 … VOLTAGE_MAX=3.3` В.
+
+### 4.3. Кластер Zintercom `ZCL_INTERCOM` (0x0101) — специфика устройства
+
+Кастомный кластер; ID и атрибуты объявлены в `Source/zcl_app.h`.
+
+| ID | Атрибут (`ATTRID_*`) | Тип | Доступ | Имя в z2m | Описание |
+|---|---|---|---|---|---|
+| 0x0050 | `STATE` | enum8 | RRW | `state` | Состояние звонка: `Idle/Ring/Talk/Open/Drop` (в z2m: Idle, Ring, Talk, Open, Drop) |
+| 0x0051 | `MODEOPEN` | enum8 | RRW | `mode` | Режим открытия: `Never/Once/Always/Drop` |
+| 0x0052 | `MODESOUND` | boolean | RRW | `sound` | Звук: `ON` (в слушалке) / `OFF` (через динамик) |
+| 0x0053 | `TIMERING` | uint8 | RW | `time_ring` | Длительность звонка до ответа, сек |
+| 0x0054 | `TIMETALK` | uint8 | RW | `time_talk` | Длительность разговора до открытия, сек |
+| 0x0055 | `TIMEOPEN` | uint8 | RW | `time_open` | Время удержания открытой двери, сек |
+| 0x0056 | `TIMEREPORTE` | uint8 | RW | `time_report` | Период report, мин |
+| 0x0057 | `TIMEBELL` | uint8 | RW | `time_bell` | Время после звонка до завершения, сек |
+
+Обозначения доступа (см. `zcl_app.h`):
+- `R` — read, `W` — write;
+- `RR` — read + reportable;
+- `RRW` — read + reportable + write (с `ACCESS_CONTROL_AUTH_WRITE`,
+  т.е. после записи срабатывает `zclApp_ReadWriteAuthCB` → автосохранение в NV);
+- `RW` — read + write.
+
+`ModeOpen` имеет права RRW: значение меняется из z2m (`mode` в exposes), кнопкой
+(`zclApp_BtnClicks`), автоматически при звонке (Once-сценарий) и сохраняется
+в NV (ID 0x0402). Остальные Time*-атрибуты RW — настраиваются только из z2m.
+
+## 5. Связь с z2m-конвертером
+
+`converters/DIYRuZ_Zintercom.js` (`zigbeeModel: DIY_Zintercom`, model
+`DIY_Zintercom`) мапит атрибуты `0x0050–0x0057` в exposes `state`, `mode`,
+`sound`, `time_ring`, `time_talk`, `time_open`, `time_bell`, `time_report`
+(кластер `closuresDoorLock` в exposes, фактический — `0x0101`). Изменение
+таблицы атрибутов здесь всегда должно сопровождаться правкой конвертера.
+
+## 6. Сброс значений
+
+`zclApp_ResetAttributesToDefaultValues()` — вызывается по команде Basic Reset
+(`zclApp_BasicResetCB`): возвращает `zclApp_Config` к значениям из п.2, после чего
+сохраняет в NV. Состояние `zclApp_State` сбросу не подлежит (сбрасывается само
+в `zclApp_RingEnd`).
