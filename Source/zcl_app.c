@@ -1,5 +1,6 @@
 #include "AF.h"
 #include "OSAL.h"
+#include "OSAL_Clock.h"
 #include "OSAL_PwrMgr.h"
 #include "ZComDef.h"
 #include "ZDApp.h"
@@ -35,7 +36,8 @@
 /*********************************************************************
  * GLOBAL VARIABLES
  */
-byte zclApp_TaskID;
+static byte zclApp_TaskID;
+
 #if defined(ZIC_BATTERY_MODE)
 static byte isRingOn = false;
 static byte isLedOn = false;
@@ -176,7 +178,7 @@ static void zclApp_HandleKeys(byte portAndAction, byte keyCode) {
     if (portAndAction & KEY1_PORT) { // Button pin P2_0  TODO add check BUTTON pin
         zclFactoryResetter_HandleKeys(portAndAction, keyCode);
         if (portAndAction & HAL_KEY_PRESS) {
-            LREP("Key pressed. Clicks - %d\r\n", zclApp_State.clicks);
+            LREP("%ld Key pressed. Clicks - %d\r\n", osal_getClock(), zclApp_State.clicks);
             if (zclApp_State.clicks < 2) {
                 zclApp_State.clicks++;
             }
@@ -185,11 +187,11 @@ static void zclApp_HandleKeys(byte portAndAction, byte keyCode) {
             osal_stop_timerEx(zclApp_TaskID, APP_BTN_CLICK_EVT);
         }
         if (portAndAction & HAL_KEY_RELEASE) {
-            LREPMaster("Key released\r\n");
+            LREP("%ld Key released\r\n", osal_getClock());
 
             osal_stop_timerEx(zclApp_TaskID, APP_BTN_HOLD_EVT);
             if (zclApp_State.clicks == 1) {
-                osal_start_timerEx(zclApp_TaskID, APP_BTN_CLICK_EVT, 250);
+                osal_start_timerEx(zclApp_TaskID, APP_BTN_CLICK_EVT, BTN_DBL_CLICK_TIME); // 250 ms - double click timeout
             }
             if (zclApp_State.clicks == 2) {
                 osal_start_timerEx(zclApp_TaskID, APP_BTN_DOUBLE_EVT, 50);
@@ -207,7 +209,7 @@ static void zclApp_HandleKeys(byte portAndAction, byte keyCode) {
  * @return unprocessed events bit-map
  */
 uint16 zclApp_event_loop(uint8 task_id, uint16 events) {
-    LREP("events 0x%x\r\n", events);
+    LREP("%ld events 0x%x\r\n", osal_getClock(), events);
     if (events & SYS_EVENT_MSG) {
         afIncomingMSGPacket_t *MSGpkt;
         while ((MSGpkt = (afIncomingMSGPacket_t *)osal_msg_receive(zclApp_TaskID))) {
@@ -234,26 +236,26 @@ uint16 zclApp_event_loop(uint8 task_id, uint16 events) {
         return events ^ SYS_EVENT_MSG;
     }
     if (events & APP_REPORT_EVT) {
-        LREPMaster("APP_REPORT_EVT\r\n");
+        LREPMaster((uint8 *)"APP_REPORT_EVT\r\n");
         zclApp_OneReport();
         return (events ^ APP_REPORT_EVT);
     }
 
     if (events & APP_SAVE_ATTRS_EVT) {
-        LREPMaster("APP_SAVE_ATTRS_EVT\r\n");
+        LREPMaster((uint8 *)"APP_SAVE_ATTRS_EVT\r\n");
         zclApp_SaveAttributesToNV();
         zclApp_ConfigInit(TIMER_RESTART);
         return (events ^ APP_SAVE_ATTRS_EVT);
     }
 
     if (events & APP_RING_RUN_EVT) {
-        LREPMaster("APP_RING_RUN_EVT\r\n");
+        LREPMaster((uint8 *)"APP_RING_RUN_EVT\r\n");
         zclApp_RingRun();
         return (events ^ APP_RING_RUN_EVT);
     }
 
     if (events & APP_RING_STOP_EVT) {
-        LREPMaster("APP_RING_STOP_EVT\r\n");
+        LREP("APP_RING_STOP_EVT Stat %d\r\n", zclApp_State.State);
         // if answer started - break not allowed
         if (zclApp_State.State == Ring) {
             zclApp_RingEnd();
@@ -262,34 +264,32 @@ uint16 zclApp_event_loop(uint8 task_id, uint16 events) {
     }
 
     if (events & APP_TALK_START_EVT) {
-        LREPMaster("APP_TALK_START_EVT\r\n");
+        LREPMaster((uint8 *)"APP_TALK_START_EVT\r\n");
         zclApp_TalkStart();
         return (events ^ APP_TALK_START_EVT);
     }
 
     if (events & APP_WORK_LED_EVT) {
-        LREPMaster("APP_WORK_LED_EVT\r\n");
+        LREPMaster((uint8 *)"APP_WORK_LED_EVT\r\n");
         zclApp_WorkWithLEDs();
         return (events ^ APP_WORK_LED_EVT);
     }
 
     if (events & APP_BTN_CLICK_EVT) {
-        LREPMaster("APP_BTN_CLICK_EVT\r\n");
+        LREPMaster((uint8 *)"APP_BTN_CLICK_EVT\r\n");
         zclApp_BtnClicks(1);
         return (events ^ APP_BTN_CLICK_EVT);
     }
 
     if (events & APP_BTN_DOUBLE_EVT) {
-        LREPMaster("APP_BTN_DOUBLE_EVT\r\n");
+        LREPMaster((uint8 *)"APP_BTN_DOUBLE_EVT\r\n");
         zclApp_BtnClicks(2);
         return (events ^ APP_BTN_DOUBLE_EVT);
     }
 
     if (events & APP_BTN_HOLD_EVT) {
-        LREPMaster("APP_BTN_HOLD_EVT\r\n");
-        // #if !defined( ZIC_BATTERY_MODE )
+        LREPMaster((uint8 *)"APP_BTN_HOLD_EVT\r\n");
         zclApp_BtnClicks(255);
-        // #endif
         return (events ^ APP_BTN_HOLD_EVT);
     }
 
@@ -304,7 +304,7 @@ uint16 zclApp_event_loop(uint8 task_id, uint16 events) {
  * Drop: skip "open" and end call directly.
  */
 static void zclApp_RingRun(void) {
-    LREP("Ring state %d\r\n", zclApp_State.State);
+    LREP("%ld Ring state %d\r\n", osal_getClock(), zclApp_State.State);
     // timeout for next ring step
     // 250 - default ring timeout in Never mode
     uint32 timeout_value = 250;
@@ -342,6 +342,8 @@ static void zclApp_RingRun(void) {
         zclApp_RingEnd();
         timeout_value = 0;
         break;
+    default:
+        break;
     }
 
     if (timeout_value != 0) {
@@ -356,7 +358,7 @@ static void zclApp_RingRun(void) {
  * depending on ModeSound, sends attribute report.
  */
 static void zclApp_TalkStart(void) {
-    LREPMaster("Talk start\r\n");
+    LREPMaster((uint8 *)"Talk start\r\n");
     zclApp_OneReport();
     ANSWER_PIN = 1;
     if (zclApp_Config.ModeSound == true) {
@@ -374,7 +376,7 @@ static void zclApp_TalkStart(void) {
  * Send Zigbee report.
  */
 static void zclApp_RingEnd(void) {
-    LREPMaster("Ring end\r\n");
+    LREPMaster((uint8 *)"Ring end\r\n");
     CATCH_PIN = !zclApp_Config.ModeSound;
     HANDSET_PIN = !zclApp_Config.ModeSound;
     ANSWER_PIN = 0;
@@ -424,7 +426,7 @@ static void zclApp_WorkWithLEDs(void) {
     osal_start_timerEx(zclApp_TaskID, APP_WORK_LED_EVT, 2000);
 #endif
 
-    // old led control
+    // old version led
     if (showSound & showMode) {
         // reset mode - On for 2 sec
         showSound = false;
@@ -440,6 +442,7 @@ static void zclApp_WorkWithLEDs(void) {
         HalLedBlink(OLD_LED, zclApp_Config.ModeOpen + 1, 50, 250);
     }
 
+    // new version LED
     if (zclApp_Config.ModeOpen == Always) {
         HalLedSet(GREEN_LED, HAL_LED_MODE_ON);
     }
@@ -458,6 +461,7 @@ static void zclApp_WorkWithLEDs(void) {
     if (zclApp_State.State != Idle) {
         HalLedSet(RED_LED, HAL_LED_MODE_BLINK);
     }
+    // ModeSound: true - sound enabled, false - Sound disabled
     if (zclApp_Config.ModeSound == true) {
         HalLedSet(BLUE_LED, HAL_LED_MODE_OFF);
     } else {
@@ -480,7 +484,6 @@ static void zclApp_BtnClicks(byte count) {
 
     switch (count) {
     case 1:
-        LREPMaster("Button click\r\n");
         if (zclApp_State.State == Idle) {
             // if we don't have income ring - change mode
             if (zclApp_Config.ModeOpen < Drop) {
@@ -495,10 +498,11 @@ static void zclApp_BtnClicks(byte count) {
                 zclApp_Config.ModeOpen = Once;
             }
         }
+        LREP("Click. Mode %d, state %d\r\n", zclApp_Config.ModeOpen, zclApp_State.State);
         showMode = true;
         break;
     case 2:
-        LREPMaster("Button double\r\n");
+        LREP("Btn dbl. State %d. SndMode %d\r\n", zclApp_State.State, zclApp_Config.ModeSound);
         if (zclApp_State.State == Idle) {
             // change Sound mode
             zclApp_Config.ModeSound = !zclApp_Config.ModeSound;
@@ -509,9 +513,10 @@ static void zclApp_BtnClicks(byte count) {
         showSound = true;
         break;
     case 255:
-        LREPMaster("Button hold\r\n");
+        LREP("Btn hold. State %d\r\n", zclApp_State.State);
         if (zclApp_State.State == Idle) {
-            // if we don`t have income ring - reset mode
+            // if we don't have income ring - reset mode
+            // ModeSound: true - sound enabled, false - Sound disabled
             zclApp_Config.ModeSound = true;
             HANDSET_PIN = !zclApp_Config.ModeSound;
             CATCH_PIN = !zclApp_Config.ModeSound;
@@ -531,6 +536,8 @@ static void zclApp_BtnClicks(byte count) {
         }
         showMode = true;
         showSound = true;
+        break;
+    default:
         break;
     }
 }
@@ -552,7 +559,7 @@ static void zclApp_OneReport(void) {
  * Resets attributes to default values and saves them to NV.
  */
 static void zclApp_BasicResetCB(void) {
-    LREPMaster("BasicResetCB\r\n");
+    LREPMaster((uint8 *)"BasicResetCB\r\n");
     zclApp_ResetAttributesToDefaultValues();
     zclApp_SaveAttributesToNV();
 }
@@ -568,7 +575,7 @@ static void zclApp_BasicResetCB(void) {
  * @return ZSuccess - access allowed
  */
 static ZStatus_t zclApp_ReadWriteAuthCB(afAddrType_t *srcAddr, zclAttrRec_t *pAttr, uint8 oper) {
-    LREPMaster("AUTH CB called\r\n");
+    LREPMaster((uint8 *)"AUTH CB called\r\n");
     osal_start_timerEx(zclApp_TaskID, APP_SAVE_ATTRS_EVT, 200);
     return ZSuccess;
 }
@@ -579,7 +586,7 @@ static ZStatus_t zclApp_ReadWriteAuthCB(afAddrType_t *srcAddr, zclAttrRec_t *pAt
  */
 static void zclApp_SaveAttributesToNV(void) {
     uint8 writeStatus = osal_nv_write(NW_APP_CONFIG, 0, sizeof(application_config_t), &zclApp_Config);
-    LREP("Saving attributes to NV write=%d\r\n", writeStatus);
+    LREP("%ld Saving attributes to NV write=%d\r\n", osal_getClock(), writeStatus);
 }
 
 /**
@@ -592,12 +599,12 @@ static void zclApp_SaveAttributesToNV(void) {
  */
 static void zclApp_ConfigInit(bool restart) {
     if (restart) {
-        LREP("Stop report timer event\r\n");
+        LREPMaster((uint8 *)"Stop report event timer\r\n");
         osal_stop_timerEx(zclApp_TaskID, APP_REPORT_EVT);
         osal_clear_event(zclApp_TaskID, APP_REPORT_EVT);
     }
     uint32 ReportInterval = (uint32)zclApp_Config.TimeReport * (uint32)60;
-    LREP("Start report with interval %d seconds\r\n", ReportInterval);
+    LREP("%ld Start report interval %d sec\r\n", osal_getClock(), ReportInterval);
     osal_start_reload_timer(zclApp_TaskID, APP_REPORT_EVT, ((uint32)ReportInterval * (uint32)1000));
     osal_start_timerEx(zclApp_TaskID, APP_WORK_LED_EVT, 50);
 
@@ -621,7 +628,7 @@ static void zclApp_RestoreAttributesFromNV(void) {
         LREP("NV was empty, writing %d\r\n", writeStatus);
     }
     if (status == ZSUCCESS) {
-        LREPMaster("Reading from NV\r\n");
+        LREPMaster((uint8 *)"Reading from NV\r\n");
         osal_nv_read(NW_APP_CONFIG, 0, sizeof(application_config_t), &zclApp_Config);
     }
 }
