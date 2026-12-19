@@ -10,7 +10,6 @@ extern "C" {
  */
 #include "version.h"
 #include "zcl.h"
-#include "zcl_general.h"
 
 /*********************************************************************
  * CONSTANTS
@@ -19,14 +18,14 @@ extern "C" {
 // Application Events
 #define APP_REPORT_EVT 0x0001
 #define APP_SAVE_ATTRS_EVT 0x0002
-#define APP_BTN_CLICK_EVT 0x0004
-#define APP_RING_RUN_EVT 0x0008
-#define APP_BTN_HOLD_EVT 0x0010
-#define APP_RING_STOP_EVT 0x0020
-#define APP_TALK_START_EVT 0x0040
-#define APP_WORK_LED_EVT 0x0080
+#define APP_TALK_START_EVT 0x0004
+#define APP_OPEN_DOOR_EVT 0x0008
+#define APP_RING_END_EVT 0x0010
+#define APP_WORK_LED_EVT 0x0020
+#define APP_BTN_CLICK_EVT 0x0040
+#define APP_BTN_HOLD_EVT 0x0080
 #define APP_BTN_DOUBLE_EVT 0x0100
-#if defined( ZIC_BATTERY_MODE )
+#if defined(ZIC_BATTERY_MODE)
 #define APP_GOTO_SLEEP_EVT 0x0200
 #endif
 
@@ -40,46 +39,40 @@ extern "C" {
 #define RW (R | ACCESS_CONTROL_WRITE | ACCESS_CONTROL_AUTH_WRITE)
 #define RR (R | ACCESS_REPORTABLE)
 
-//READ REPORT WRITE
+// READ REPORT WRITE
 #define RRW (R | ACCESS_REPORTABLE | ACCESS_CONTROL_WRITE | ACCESS_CONTROL_AUTH_WRITE)
-  
+
 #define BASIC ZCL_CLUSTER_ID_GEN_BASIC
 #define GEN_ON_OFF ZCL_CLUSTER_ID_GEN_ON_OFF
 #define POWER_CFG ZCL_CLUSTER_ID_GEN_POWER_CFG
-   
 
-//Intercom
-#define ZCL_INTERCOM    0x0101
+// custom Zigbee clusterId - ZIntercom
+#define ZCL_INTERCOM 0x0101
 
-#define ATTRID_STATE                0x0050
-#define ATTRID_MODEOPEN             0x0051
-#define ATTRID_MODESOUND            0x0052
-#define ATTRID_TIMERING             0x0053                                  
-#define ATTRID_TIMETALK             0x0054
-#define ATTRID_TIMEOPEN             0x0055
-#define ATTRID_TIMEBELL             0x0057
-#define ATTRID_TIMEREPORT           0x0056
+#define ATTRID_STATE 0x0050
+#define ATTRID_MODEOPEN 0x0051
+#define ATTRID_MODESOUND 0x0052
+#define ATTRID_TIMERING 0x0053
+#define ATTRID_TIMETALK 0x0054
+#define ATTRID_TIMEOPEN 0x0055
+#define ATTRID_TIMEBELL 0x0057
+#define ATTRID_TIMEREPORT 0x0056
 
-#define TIMER_RESTART           TRUE
-#define TIMER_START             FALSE
+#define TIMER_RESTART TRUE
+#define TIMER_START FALSE
 
 #define ZCL_UINT8 ZCL_DATATYPE_UINT8
 #define ZCL_UINT16 ZCL_DATATYPE_UINT16
 #define ZCL_INT16 ZCL_DATATYPE_INT16
-#define ZCL_INT8  ZCL_DATATYPE_INT8
+#define ZCL_INT8 ZCL_DATATYPE_INT8
 #define ZCL_INT32 ZCL_DATATYPE_INT32
 #define ZCL_UINT32 ZCL_DATATYPE_UINT32
 #define ZCL_SINGLE ZCL_DATATYPE_SINGLE_PREC
 /*********************************************************************
  * TYPEDEFS
  */
-  
-typedef enum {
-    Never,
-    Once,
-    Always,
-    Drop
-} WorkMode_t;
+
+typedef enum { Never, Once, Always, Drop } WorkMode_t;
 
 typedef enum {
     Idle,
@@ -89,9 +82,12 @@ typedef enum {
     Dropped // never used as state
 } WorkState_t;
 
+#define SOUND_DISABLED false
+#define SOUND_ENABLED true
+
 typedef struct {
     WorkMode_t ModeOpen;
-    uint8 ModeSound;       // ModeSound: true - sound enabled, false - sound disabled
+    uint8 ModeSound;
     uint8 TimeRing;
     uint8 TimeTalk;
     uint8 TimeOpen;
@@ -105,12 +101,6 @@ typedef struct {
     byte clicks;
 } device_state_t;
 
-
-/*
-typedef enum {
-  UNKNOWN, SENSEAIR, MHZ19
-} SensorType_t;
-*/
 /*********************************************************************
  * VARIABLES
  */
@@ -118,7 +108,6 @@ typedef enum {
 extern SimpleDescriptionFormat_t zclApp_FirstEP;
 extern CONST zclAttrRec_t zclApp_AttrsFirstEP[];
 extern CONST uint8 zclApp_AttrsCount;
-
 
 extern const uint8 zclApp_ManufacturerName[];
 extern const uint8 zclApp_ModelId[];

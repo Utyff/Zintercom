@@ -54,7 +54,7 @@ const uint8 zclApp_PowerSource = POWER_SOURCE_DC;
 #endif
 
 #define DEFAULT_ModeOpen Never
-#define DEFAULT_ModeSound TRUE
+#define DEFAULT_ModeSound SOUND_ENABLED
 
 #define DEFAULT_TimeRing 3 // seconds to ring, before answer
 #define DEFAULT_TimeTalk 2 // seconds to talk, before open

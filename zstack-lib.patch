@@ -1,0 +1,224 @@
+Subject: [PATCH] Info led
+fix UART with sleep
+---
+Index: Debug.c
+IDEA additional info:
+Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
+<+>UTF-8
+===================================================================
+diff --git a/Debug.c b/Debug.c
+--- a/Debug.c	(revision f5c7ed4cd5c35067107a3fd1072cf3d56e15ba8b)
++++ b/Debug.c	(revision 386c7b3f2f1b2044a0e1918d1786db1244896e5c)
+@@ -17,6 +17,11 @@
+ #ifndef UART_PORT
+ #define UART_PORT HAL_UART_PORT_0
+ #endif
++
++// the debug UART is opened only once, in DebugInit(). Used to skip the
++// TX drain in LREPMaster() before the driver exists.
++static bool debugUartOpened = false;
++
+ bool DebugInit() {
+     halUARTCfg_t halUARTConfig;
+     halUARTConfig.configured = TRUE;
+@@ -27,21 +32,62 @@
+     halUARTConfig.idleTimeout = 10;          // this parameter indicates rx timeout period in millisecond
+     halUARTConfig.rx.maxBufSize = 0;
+     halUARTConfig.tx.maxBufSize = BUFFLEN;
+-    halUARTConfig.intEnable = TRUE;
++    // intEnable only matters for the DMA driver (it uses the TX DMA
++    // channel interrupt). The ISR driver enables UTX0IE per-write itself,
++    // and a NULL callBackFunc makes both drivers skip the poll callbacks.
++    halUARTConfig.intEnable = FALSE;
+     halUARTConfig.callBackFunc = NULL;
+     HalUARTInit();
+     if (HalUARTOpen(UART_PORT, &halUARTConfig) == HAL_UART_SUCCESS) {
+-        LREPMaster("Initialized debug module \r\n");
++        debugUartOpened = true;
++        LREPMaster("\r\nInitialized debug module\r\n");
+         return true;
+     }
+     return false;
+ }
+ 
++#ifdef DO_DEBUG_UART
++
++// Guard: one character at 115200 baud is ~87 us; 20000 iterations of a short
++// loop on the 32 MHz 8051 are >> a frame, so this can never hang, but it also
++// breaks out (worst case ~few ms) if clocks are dead.
++#define DEBUG_TX_GUARD 20000
++
++// Physical TX idle test. NOTE: UTX0IF is set by the TX ISR AFTER the last
++// byte leaves DBUF, i.e. BEFORE the stop bit is fully shifted out, so it is
++// not a perfect "line is idle" signal - but it is set exactly when the driver
++// queue is drained and the transmitter is done feeding, which is what we need
++// before sleep. U0CSR.TX_BYTE (bit1) clear => the byte is no longer in the TX
++// buffer/shift register. Both conditions together = safe to sleep.
++#define HAL_UART_TX_PHYS_IDLE() (((U0CSR & BV(1)) == 0) && (IRCON2 & BV(1)))
++
++static void DebugDrainTx(void) {
++    uint16 guard;
++
++    if (!debugUartOpened) {
++        return; // driver not open yet - nothing to drain
++    }
++
++    // Nothing queued and transmitter idle -> done immediately.
++    if (HAL_UART_TX_PHYS_IDLE()) {
++        return;
++    }
++
++    guard = 0;
++    while (!HAL_UART_TX_PHYS_IDLE()) {
++        if (++guard > DEBUG_TX_GUARD) break; // never hang, even if clocks died
++    }
++}
++#endif // DO_DEBUG_UART
++
+ void LREPMaster(uint8 *data) {
+     if (data == NULL) {
+         return;
+     }
+     HalUARTWrite(UART_PORT, data, osal_strlen((char *)data));
++#ifdef DO_DEBUG_UART
++    DebugDrainTx(); // v6: synchronous drain (ISR driver, no DMA poll involved)
++#endif
+ }
+ 
+ void LREP(char *format, ...) {
+@@ -54,7 +100,7 @@
+ 
+ bool DebugInit() {
+     debugThreshold = 0x04; // increase threshold as soon as we initialize debug module
+-    LREPMaster("Initialized debug module \r\n");
++    LREPMaster("\r\nInitialized debug module\r\n");
+     return TRUE;
+ }
+ void LREP(char *format, ...) {
+Index: commissioning.c
+IDEA additional info:
+Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
+<+>UTF-8
+===================================================================
+diff --git a/commissioning.c b/commissioning.c
+--- a/commissioning.c	(revision b6ea83f0325479b02fb7cb1207572ec602db40b5)
++++ b/commissioning.c	(revision 386c7b3f2f1b2044a0e1918d1786db1244896e5c)
+@@ -54,7 +54,7 @@
+         switch (bdbCommissioningModeMsg->bdbCommissioningStatus) {
+         case BDB_COMMISSIONING_NO_NETWORK:
+             LREP("No network\r\n");
+-            HalLedBlink(HAL_LED_1, 3, 50, 500);
++            HalLedBlink(INFO_LED, 3, 50, 500);
+             break;
+         case BDB_COMMISSIONING_NETWORK_RESTORED:
+             zclCommissioning_OnConnect();
+@@ -66,13 +66,13 @@
+     case BDB_COMMISSIONING_NWK_STEERING:
+         switch (bdbCommissioningModeMsg->bdbCommissioningStatus) {
+         case BDB_COMMISSIONING_SUCCESS:
+-            HalLedBlink(HAL_LED_1, 5, 50, 500);
++            HalLedBlink(INFO_LED, 5, 50, 500);
+             LREPMaster("BDB_COMMISSIONING_SUCCESS\r\n");
+             zclCommissioning_OnConnect();
+             break;
+ 
+         default:
+-            HalLedSet(HAL_LED_1, HAL_LED_MODE_BLINK);
++            HalLedSet(INFO_LED, HAL_LED_MODE_BLINK);
+             break;
+         }
+ 
+@@ -86,7 +86,7 @@
+             break;
+ 
+         default:
+-            HalLedSet(HAL_LED_1, HAL_LED_MODE_BLINK);
++            HalLedSet(INFO_LED, HAL_LED_MODE_BLINK);
+             // // Parent not found, attempt to rejoin again after a exponential backoff delay
+             LREP("rejoinsLeft %d rejoinDelay=%ld\r\n", rejoinsLeft, rejoinDelay);
+             if (rejoinsLeft > 0) {
+@@ -129,11 +129,11 @@
+ 
+             switch (MSGpkt->hdr.event) {
+             case ZDO_STATE_CHANGE:
+-                HalLedSet(HAL_LED_1, HAL_LED_MODE_BLINK);
++                HalLedSet(INFO_LED, HAL_LED_MODE_BLINK);
+                 zclApp_NwkState = (devStates_t)(MSGpkt->hdr.status);
+                 LREP("NwkState=%d\r\n", zclApp_NwkState);
+                 if (zclApp_NwkState == DEV_END_DEVICE) {
+-                    HalLedSet(HAL_LED_1, HAL_LED_MODE_OFF);
++                    HalLedSet(INFO_LED, HAL_LED_MODE_OFF);
+                 }
+                 break;
+ 
+@@ -171,7 +171,7 @@
+ }
+ 
+ static void zclCommissioning_BindNotification(bdbBindNotificationData_t *data) {
+-    HalLedSet(HAL_LED_1, HAL_LED_MODE_BLINK);
++    HalLedSet(INFO_LED, HAL_LED_MODE_BLINK);
+     LREP("Recieved bind request clusterId=0x%X dstAddr=0x%X ep=%d\r\n", data->clusterId, data->dstAddr, data->ep);
+     uint16 maxEntries = 0, usedEntries = 0;
+     bindCapacity(&maxEntries, &usedEntries);
+Index: factory_reset.c
+IDEA additional info:
+Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
+<+>UTF-8
+===================================================================
+diff --git a/factory_reset.c b/factory_reset.c
+--- a/factory_reset.c	(revision b6ea83f0325479b02fb7cb1207572ec602db40b5)
++++ b/factory_reset.c	(revision 386c7b3f2f1b2044a0e1918d1786db1244896e5c)
+@@ -48,7 +48,7 @@
+ }
+ 
+ void zclFactoryResetter_ResetToFN(void) {
+-    HalLedSet(HAL_LED_1, HAL_LED_MODE_FLASH);
++    HalLedSet(INFO_LED, HAL_LED_MODE_FLASH);
+     LREP("bdbAttributes.bdbNodeIsOnANetwork=%d bdbAttributes.bdbCommissioningMode=0x%X\r\n", bdbAttributes.bdbNodeIsOnANetwork, bdbAttributes.bdbCommissioningMode);
+     LREPMaster("zclFactoryResetter: Reset to FN\r\n");
+     bdb_resetLocalAction();
+Index: factory_reset.h
+IDEA additional info:
+Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
+<+>UTF-8
+===================================================================
+diff --git a/factory_reset.h b/factory_reset.h
+--- a/factory_reset.h	(revision b6ea83f0325479b02fb7cb1207572ec602db40b5)
++++ b/factory_reset.h	(revision 386c7b3f2f1b2044a0e1918d1786db1244896e5c)
+@@ -34,6 +34,10 @@
+     #define FACTORY_RESET_BY_BOOT_COUNTER TRUE
+ #endif
+ 
++#ifndef INFO_LED
++    #define INFO_LED HAL_LED_1
++#endif
++
+ extern void zclFactoryResetter_Init(uint8 task_id);
+ extern uint16 zclFactoryResetter_loop(uint8 task_id, uint16 events);
+ extern void zclFactoryResetter_HandleKeys(uint8 portAndAction, uint8 keyCode);
+Index: tl_resetter.c
+IDEA additional info:
+Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
+<+>UTF-8
+===================================================================
+diff --git a/tl_resetter.c b/tl_resetter.c
+--- a/tl_resetter.c	(revision b6ea83f0325479b02fb7cb1207572ec602db40b5)
++++ b/tl_resetter.c	(revision 386c7b3f2f1b2044a0e1918d1786db1244896e5c)
+@@ -37,7 +37,7 @@
+ 
+ static void zclTouchLinkResetter_StartTL(void) {
+     LREP("zclTouchLinkResetter_StartTL attempt=%d\r\n", zclTouchLinkResetter_CurrentAttempt);
+-    HalLedSet(HAL_LED_1, HAL_LED_MODE_FLASH);
++    HalLedSet(INFO_LED, HAL_LED_MODE_FLASH);
+     if (zclTouchLinkResetter_CurrentAttempt < TL_RESETTER_ATTEMPTS_COUNT) {
+         touchLinkInitiator_StartDevDisc();
+         zclTouchLinkResetter_CurrentAttempt += 1;
+@@ -49,7 +49,7 @@
+     LREPMaster("zclTouchLinkResetter_TL_NotifyCb\r\n");
+     osal_stop_timerEx(zclTouchLinkResetter_TaskId, TL_RESETTER_RETRY_TL_EVT);
+     touchLinkInitiator_ResetToFNSelectedTarget();
+-    HalLedSet(HAL_LED_1, HAL_LED_MODE_OFF);
++    HalLedSet(INFO_LED, HAL_LED_MODE_OFF);
+     return ZSuccess;
+ }
+ 

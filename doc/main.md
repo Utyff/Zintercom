@@ -20,6 +20,7 @@ Zintercom — прошивка Zigbee-устройства (CC2530, Z-Stack 3.0.
 
 Конечный автомат звонка: `Idle → Ring → Talk → Open → Idle` —
 граф состояний в [ring_sequence.md](ring_sequence.md).
+Сценарий звонка — цепочка событий `APP_TALK_START_EVT → APP_OPEN_DOOR_EVT → APP_RING_END_EVT`.
 Сон/работа (battery mode): граф в [sleep_work_modes.md](sleep_work_modes.md).
 
 Целевые платы:
@@ -43,12 +44,13 @@ Zintercom — прошивка Zigbee-устройства (CC2530, Z-Stack 3.0.
 Общая схема работы:
 
 1. Звонок (импульс на `P0_0`) → `hal_key` ISR → событие `KEY_CHANGE` в задаче приложения.
-2. Конечный автомат `Idle → Ring → Talk → Open → Idle` управляется таймерами OSAL
-   (`APP_RING_RUN_EVT`, `APP_RING_STOP_EVT`).
+2. Конечный автомат `Idle → Ring → Talk → Open → Idle` управляется цепочкой
+   событий-таймеров OSAL (`APP_TALK_START_EVT`, `APP_OPEN_DOOR_EVT`, `APP_RING_END_EVT`);
 3. Кнопка `P2_0`: короткий клик — смена `ModeOpen`; двойной клик — переключение
-   `ModeSound`; удержание (>2 с) — сброс режимов или прерывание звонка;
+   `ModeSound`; удержание (>2 с) — сброс режимов (во время звонка — TODO);
    долгое удержание (10 с) — factory reset. Если устройство не подключено к Zigbee сети,
-   удержание (1 с) — factory reset.
+   удержание (1 с) — factory reset. Кнопка не работает, пока идёт звонок
+   (`isWaitForTalkStart`).
 4. Обработчик внутренних сообщений — `zclApp_event_loop()`; все внутренние события
    приложения объявлены в `Source/zcl_app.h`.
 5. Изменённые атрибуты отправляются в z2m через BDB reporting

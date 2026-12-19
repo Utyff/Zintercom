@@ -9,7 +9,8 @@ ZIC_BATTERY_MODE - На этапе компиляции добавляет/уд�
 - Изменение мощности радиопередатчика - ZMacSetTransmitPower(TX_PWR_PLUS_4)
 - Таймер сна `APP_GOTO_SLEEP_EVT` (0x0200, объявлен только в battery-конфигурации):
   после `KEEP_WORK_TIME` (5000 мс) бездействия устройство гасит LED и уходит
-  в `PWRMGR_CONSERVE`; если идёт звонок (`State != Idle`) — таймер перезапускается.
+  в `PWRMGR_CONSERVE`; если идёт звонок (`State != Idle`) или звонок ещё не
+  обработан (`isWaitForTalkStart`) — таймер перезапускается.
 - Функция `zclApp_KeepWork()` — продление работы (`PWRMGR_HOLD` + перезапуск таймера сна);
   вызывается из `zclApp_Init` и `zclApp_HandleKeys`.
 
@@ -60,11 +61,11 @@ ZIC_BATTERY_MODE - На этапе компиляции добавляет/уд�
 | `APP_BTN_CLICK_EVT` | одиночный клик → `zclApp_BtnClicks(1)` |
 | `APP_BTN_DOUBLE_EVT` | двойной клик → `zclApp_BtnClicks(2)` |
 | `APP_BTN_HOLD_EVT` | удержание >2 с → `zclApp_BtnClicks(255)` |
-| `APP_RING_RUN_EVT` | шаг сценария звонка → `zclApp_RingRun()` |
-| `APP_RING_STOP_EVT` | таймаут звонка → `zclApp_RingEnd()`. Возврат статуса - Idle (только если состояние `Ring`) |
-| `APP_TALK_START_EVT` | `zclApp_TalkStart()` → переход на статус Talk. Фактически не используется: `zclApp_TalkStart()` вызывается напрямую из `zclApp_RingRun` и `zclApp_BtnClicks` |
+| `APP_TALK_START_EVT` | `zclApp_TalkStart()` — начало разговора; ставится при первом звонке на `TimeRing` сек |
+| `APP_OPEN_DOOR_EVT` | `zclApp_OpenDoor()` — открытие двери; ставится в `zclApp_TalkStart` на `TimeTalk` сек (режимы `Once`/`Always`) |
+| `APP_RING_END_EVT` | `zclApp_RingEnd()` — завершение сценария; ставится в `zclApp_TalkStart`/`zclApp_OpenDoor` на `TimeTalk`/`TimeOpen` сек |
 | `APP_WORK_LED_EVT` | Вызов `zclApp_WorkWithLEDs()` → обновление LED (сном не управляет) |
-| `APP_GOTO_SLEEP_EVT` (battery mode) | Если `State == Idle` — гасит все LED и `PWRMGR_CONSERVE` (сон); иначе перезапускает таймер ещё на `KEEP_WORK_TIME` (звонок идёт) |
+| `APP_GOTO_SLEEP_EVT` (battery mode) | Если `State == Idle` и `!isWaitForTalkStart` — гасит все LED и `PWRMGR_CONSERVE` (сон); иначе перезапускает таймер ещё на `KEEP_WORK_TIME` (звонок идёт/ожидается) |
 
 ## 3. Обработка входов: звонок и кнопка (`zclApp_HandleKeys`)
 
@@ -74,10 +75,15 @@ ZIC_BATTERY_MODE - На этапе компиляции добавляет/уд�
   работы (`PWRMGR_HOLD` + перезапуск таймера `APP_GOTO_SLEEP_EVT` на
   `KEEP_WORK_TIME`). Любое действие пользователя продлевает бодрствование.
 - **Звонок** (`KEY_INCOME_PORT`, P0_0):
-  перезапуск `APP_RING_STOP_EVT` с таймаутом `TimeBell * 1000` (звонки
-  продлевают окно сценария); по переднему фронту — если состояние `Idle`,
-  запуск `APP_RING_RUN_EVT` через 50 мс и отправка `zclGeneral_SendOnOff_CmdOn`
-  (уведомление «звонок» для z2m/сценариев).
+  по **переднему фронту** (PRESS), если состояние `Idle` и `isWaitForTalkStart == false`:
+  ставит флаг `isWaitForTalkStart = true`, запускает `APP_TALK_START_EVT` на
+  `TimeRing * 1000` мс и отправляет `zclGeneral_SendOnOff_CmdOn`
+  (уведомление «звонок» для z2m/сценариев); затем `State = Ring` + отчёт.
+  Повторные звонки при `State != Idle` игнорируются («Wrong status for PRESS»).
+  По **отпусканию линии** (RELEASE), если `State != Idle` — возврат `State = Idle`
+  + отчёт; таймеры сценария и пины **не сбрасываются**.
+  Таймер `APP_RING_STOP_EVT` (`TimeBell`) в этом комите удалён; атрибут `TimeBell`
+  в коде больше не используется.
 - **Кнопка** (`KEY1_PORT`, P2_0):
   сначала `zclFactoryResetter_HandleKeys` (долгое удержание → factory reset),
   затем подсчёт кликов (`clicks < 2`), по нажатию — старт `APP_BTN_HOLD_EVT`
@@ -85,46 +91,47 @@ ZIC_BATTERY_MODE - На этапе компиляции добавляет/уд�
   `APP_BTN_CLICK_EVT` (250 мс на различение одиночного/двойного),
   если 2 клика — `APP_BTN_DOUBLE_EVT` (50 мс).
 
-## 4. Конечный автомат звонка (`zclApp_RingRun`)
+## 4. Конечный автомат звонка (цепочка `APP_TALK_START_EVT → APP_OPEN_DOOR_EVT → APP_RING_END_EVT`)
 
-Шаговый автомат `Idle → Ring → Talk → Open → Idle`, каждый шаг перезапускает
-`APP_RING_RUN_EVT` со своим таймаутом:
+Шаговый автомат `zclApp_RingRun`/`APP_RING_RUN_EVT` удалён. Сценарий — цепочка
+событий-таймеров, каждое событие ставит следующее:
 
-- **Idle → Ring**: состояние `Ring`; таймаут `TimeRing` (в режиме `Never` —
-  фиксированные 250 мс, звонок лишь фиксируется); отчёт атрибутов.
-- **Ring → Talk**: пропуск, если `ModeOpen == Never`; переход в `Talk`,
-  таймаут `TimeTalk`, вызов `zclApp_TalkStart()`.
-- **Talk → Open**: при `Once`/`Always` — остановка `APP_RING_STOP_EVT`,
-  `ANSWER_PIN = 0`, состояние `Open`, таймаут `TimeOpen`. В `Drop` — провал
-  без break в конец звонка.
-- **Open → конец**: остановка таймеров, `zclApp_RingEnd()`.
+- **Idle → Ring**: по переднему фронту звонка P0_0; `APP_TALK_START_EVT` через
+  `TimeRing` сек; флаг `isWaitForTalkStart` блокирует смену режимов кнопкой и сон.
+- **Ring → Talk** (`zclApp_TalkStart`): `ANSWER_PIN = 1`; если `ModeSound` —
+  `HANDSET_PIN = 1` (звук в трубку), иначе `CATCH_PIN = 0` (звук на динамик);
+  `State = Talk`; дальше: при `Once`/`Always` — `APP_OPEN_DOOR_EVT` через
+  `TimeTalk` сек, при `Never`/`Drop` — `APP_RING_END_EVT` через `TimeTalk` сек
+  (завершение без открытия; `Drop` и `Never` дают одинаковый сценарий).
+- **Talk → Open** (`zclApp_OpenDoor`): `ANSWER_PIN = 0` (разрыв линии),
+  `State = Open`; всегда `APP_RING_END_EVT` через `TimeOpen` сек.
+- **Завершение** (`zclApp_RingEnd`): все пины в покой (`CATCH/HANDSET/ANSWER`),
+  отправка `zclGeneral_SendOnOff_CmdOff`, `Once → Never`, `isWaitForTalkStart = false`,
+  `State = Idle`, отчёт атрибутов, `APP_WORK_LED_EVT` через 50 мс.
 
-Параллельно на каждом шаге запускается `APP_WORK_LED_EVT` (индикация).
-
-- **`zclApp_TalkStart`**: `ANSWER_PIN = 1` (открытие линии разговора);
-  если `ModeSound` — `HANDSET_PIN = 1` (звук в трубку), иначе `CATCH_PIN = 0`
-  (звук на динамик).
-- **`zclApp_RingEnd`**: все пины в покой (`CATCH/HANDSET/ANSWER` в исходное),
-  остановка `APP_RING_RUN_EVT`, состояние `Idle`, отправка
-  `zclGeneral_SendOnOff_CmdOff`, отчёт атрибутов; если режим был `Once` —
-  возврат в `Never` (одноразовый сценарий). Управлением сном больше не
-  занимается — переход в сон делает `APP_GOTO_SLEEP_EVT` (после завершения
-  звонка `State` становится `Idle`, и ближайший сработавший `APP_GOTO_SLEEP_EVT`
-  усыпляет устройство).
+- RELEASE линии домофона (P0_0) возвращает `State = Idle`, но не останавливает
+  отложенные события сценария — при срабатывании таймера состояния
+  переставляются заново.
+- Управлением сном `zclApp_RingEnd` больше не занимается — переход в сон делает
+  `APP_GOTO_SLEEP_EVT`; после завершения звонка `State` становится `Idle`, и
+  ближайший сработавший `APP_GOTO_SLEEP_EVT` усыпляет устройство.
 
 ## 5. Логика кнопки (`zclApp_BtnClicks`)
 
 Единая функция для клика (1), двойного клика (2) и удержания (255):
 
-- **1 клик** (в покое): циклическая смена `ModeOpen` — `Never → Once → Always → Drop → Never`;
-  при активном звонке в режиме `Never` — перевод в `Once` (открыть дверь текущим звонком).
+- **1 клик**: только если `State == Idle` и `!isWaitForTalkStart` — циклическая
+  смена `ModeOpen` — `Never → Once → Always → Drop → Never`.
+  При активном звонке (`isWaitForTalkStart`/`State != Idle`) — ничего
+  (открытие двери при `Never` — TODO в коде).
   Флаг `showMode = true` (показать режим на старом LED).
-- **2 клика** (в покое): переключение `ModeSound`,
+- **2 клика** (в покое, `State == Idle`): переключение `ModeSound`,
   немедленное переключение `HANDSET_PIN`/`CATCH_PIN`,
   отчёт атрибутов, `showSound = true`.
-- **Удержание** (`BTN_HOLD_TIME`, 2 с): в Idle — полный сброс режимов (`ModeSound = true`, `ModeOpen = Never`);
-  при звонке — если фаза `Ring` - немедленный переход к разговору (`APP_RING_RUN_EVT` с таймаутом `TimeTalk`),
-  затем пропуск шага открытия и завершение звонка (`APP_RING_STOP_EVT` через 250 мс).
+- **Удержание** (`BTN_HOLD_TIME`, 2 с): если `State == Idle && !isWaitForTalkStart` —
+  сброс режимов (`ModeOpen = Never`, `ModeSound = SOUND_ENABLED`,
+  `HANDSET_PIN = 0`, `CATCH_PIN = 1`); при активном звонке — ничего
+  (drop/open звонка — TODO в коде).
   Показать на старом LED режим - `showMode` & `showSound`.
 
 ## 6. LED-индикация (`zclApp_WorkWithLEDs`)
@@ -140,8 +147,9 @@ ZIC_BATTERY_MODE - На этапе компиляции добавляет/уд�
 
 ## 7. Отчёты и хранение настроек
 
-- **`zclApp_OneReport`** — BDB reporting трёх атрибутов: `STATE`, `MODEOPEN`,
-  `MODESOUND` (при изменении состояния/режима и по таймеру).
+- **`zclApp_OneReport`** — BDB reporting кластера `ZCL_INTERCOM`: один вызов
+  `bdb_RepChangedAttrValue` репортит все reportable-атрибуты кластера
+  (`STATE`, `MODEOPEN`, `MODESOUND`) — при изменении состояния/режима и по таймеру.
 - **`zclApp_ReadWriteAuthCB`** — коллбэк записи атрибутов: возвращает
   `ZSuccess` и отложенно (200 мс) запускает `APP_SAVE_ATTRS_EVT`, т.е. после
   записи любого атрибута из z2m конфиг сохраняется в NV. В battery-режиме
