@@ -18,6 +18,7 @@ extern "C" {
 // Application Events
 #define APP_REPORT_EVT 0x0001
 #define APP_SAVE_ATTRS_EVT 0x0002
+#define APP_BELL_STOP_EVT 0x0400
 #define APP_TALK_START_EVT 0x0004
 #define APP_OPEN_DOOR_EVT 0x0008
 #define APP_RING_END_EVT 0x0010

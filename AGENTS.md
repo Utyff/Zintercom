@@ -6,12 +6,13 @@ Zintercom (DIYRuZ) — прошивка Zigbee-устройства для уп�
 Режимы: `Never`, `Once`, `Always`, `Drop` (переключаются кнопкой или через z2m).
 
 ## Сборка
-- **Реальная прошивка собирается в IAR Embedded Workbench 8.3 for 8051** (`E:/zp/IAR Systems/Embedded Workbench 8.3`).
-  Пересобрать в IAR EW 8.3 - IarBuild.exe CC2530DB/GenericApp.ewp -make CHDTECH_DEV_End
+- **Реальная прошивка собирается в IAR Embedded Workbench for 8051 v10.40.1**
+  (на основе IAR Embedded Workbench shared components 8.3).
+  Пересобрать - IarBuild.exe CC2530DB/GenericApp.ewp -make CHDTECH_DEV_End
   Инструкция: https://zigdevwiki.github.io/Begin/IAR_install/
 - Зависит от Z-Stack 3.0.2 (папки `../../Source`, `../../../../Components/...`, `../../ZMain/TI2530DB`
-  относительно корня проекта, include IAR: `E:/zp/IAR Systems/Embedded Workbench 8.3/8051/inc`) —
-  пути не переносимы на другую машину.
+  относительно корня проекта; include IAR — из установки IAR EW for 8051 10.40.1,
+  каталог `8051/inc`) — пути не переносимы на другую машину.
 - `CMakeLists.txt` — **только для индексации в IDE** (CLion), не для реальной сборки.
   Не пытаться «чинить» CMakeLists ради рабочей сборки прошивки.
 - Компилируемые определения: `__IAR_SYSTEMS_ICC__`, `HAL_BOARD_CHDTECH_DEV`, `ZIC_BATTERY_MODE`
@@ -24,6 +25,9 @@ Zintercom (DIYRuZ) — прошивка Zigbee-устройства для уп�
 - После изменения `Source/` или `zstack-lib/`: пересобрать в IAR и положить hex в `firmwares/`.
 
 ## Структура
+- **`README.md` — устаревший документ** (информация может быть неактуальна;
+  актуальная документация — `doc/main.md`). Менять `README.md` можно только
+  по явному указанию пользователя.
 - `Source/` — приложение устройства:
   - `OSAL_App.c` — точка входа OSAL, список OSAL-задач
   - `zcl_app.c` / `zcl_app.h` — ZCL-приложение (основная логика: звонок, режимы, LED, пины ANSWER/HANDSET/CATCH)
@@ -41,11 +45,14 @@ Zintercom (DIYRuZ) — прошивка Zigbee-устройства для уп�
 
 ## Особенности кода
 - Изменять файлы можно только в папке проекта. Любые файлы вне папки проекта изменять запрещено.
-- Datasheet сс2530 - E:/zp/cc2530/swrs081b.pdf
+- Datasheet сс2530 - doc/swrs081b.pdf
 - 8051 (CC2530): мало RAM, использовать `__xdata`/`__code` аккуратно, избегать динамической памяти.
 - ZigBee End device для работы от батареек. Используется sleep-режим: команды z2m выполняются после пробуждения (кнопка/звонок).
   ZigBee Router для работы от сетевого питания.
 - Общие изменения в `zstack-lib/` затрагивают другие проекты HomeAutomation — быть осторожным.
+- Модуль `zstack-lib` нельзя пушить в оригинал (diyruz/zstack-lib): все изменения
+  коммитятся только локально в submodule и сохраняются в файле
+  `zstack-lib.patch` (корень репозитория) как часть проекта Zintercom.
 - z2m-конвертер в `converters/` нужно держать в синхроне с ZCL-атрибутами из `zcl_app.c`.
 - Конфигурационные макросы менять в `Source/preinclude.h`, а не в `CMakeLists.txt`.
 - Пины домофона: `ANSWER_PIN`, `HANDSET_PIN`, `CATCH_PIN` (см. `zcl_app.c`);

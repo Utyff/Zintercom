@@ -1,4 +1,9 @@
 # Zintercom
+
+> **⚠️ УСТАРЕВШИЙ ДОКУМЕНТ.** Информация в этом файле может быть неактуальна
+> (например, описание кнопки и режимов относится к старой прошивке v1.0;
+> см. актуальную документацию в `doc/main.md`).
+> Менять этот файл разрешено **только по явному указанию**.
 [![GitHub version](https://img.shields.io/github/release/xyzroe/Zintercom.svg)](https://github.com/xyzroe/Zintercom/releases)
 [![GitHub download](https://img.shields.io/github/downloads/xyzroe/Zintercom/total.svg)](https://github.com/xyzroe/Zintercom/latest)
 [![License](https://img.shields.io/github/license/xyzroe/Zintercom.svg)](LICENSE.txt)

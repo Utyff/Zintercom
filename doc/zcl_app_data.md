@@ -30,16 +30,15 @@ z2m-конвертер `converters/DIYRuZ_Zintercom.js` должен быть с
 | `TimeRing` | 3 | uint8 | Секунд звонка до ответа |
 | `TimeTalk` | 2 | uint8 | Секунд разговора до открытия |
 | `TimeOpen` | 2 | uint8 | Секунд удержания открытой двери |
-| `TimeBell` | 2 | uint8 | Секунд после последнего звонка до завершения сценария (в коде больше не используется — см. замечание) |
+| `TimeBell` | 2 | uint8 | Секунд после звонка до контрольного завершения сценария (`APP_BELL_STOP_EVT` → `zclApp_RingEnd()`); ставится при каждом звонке P0_0 (`zclApp_BellStarted`), в т.ч. при `ModeOpen == Never` |
 | `TimeReport` | 30 (battery) / 1 (DC) | uint8 | Периодичность report в минутах |
 
 `TimeReport` зависит от питания: в `ZIC_BATTERY_MODE` устройство спит, поэтому
 интервал 30 мин; при сетевом питании — 1 мин.
 
-`TimeBell` остаётся в таблице атрибутов (`0x0057`, RW), но после переделки
-ring-сценария (коммит «ring circle rework») в коде `zcl_app.c` больше не
-используется — завершение звонка привязано к фронтам линии P0_0 и таймерам
-`TimeRing`/`TimeTalk`/`TimeOpen`.
+`TimeBell` контрольный таймер `APP_BELL_STOP_EVT`
+(`TimeBell` сек) ставится в `zclApp_BellStarted` при каждом звонке P0_0 и по
+истечении вызывает `zclApp_RingEnd()` — защита от зависшего звонка.
 
 ## 3. Состояние устройства (`device_state_t zclApp_State`)
 
@@ -85,7 +84,7 @@ ring-сценария (коммит «ring circle rework») в коде `zcl_app
 |---|---|---|---|---|---|
 | 0x0050 | `STATE` | enum8 | RRW | `state` | Состояние звонка: `Idle/Ring/Talk/Open/Drop` (в z2m: Idle, Ring, Talk, Open, Drop) |
 | 0x0051 | `MODEOPEN` | enum8 | RRW | `mode` | Режим открытия: `Never/Once/Always/Drop` |
-| 0x0052 | `MODESOUND` | boolean | RRW | `sound` | Звук: `ON` (в слушалке) / `OFF` (через динамик) |
+| 0x0052 | `MODESOUND` | boolean | RRW | `sound` | Режим звука — подключение/отключение абонентской трубки к линии для подавления звука вызова. `ON` — трубка подключена (`CATCH_PIN = 0`, `HANDSET_PIN = 0`); `OFF` — трубка отключена (`CATCH_PIN = 1`, `HANDSET_PIN = 1`), звук вызова на динамик |
 | 0x0053 | `TIMERING` | uint8 | RW | `time_ring` | Длительность звонка до ответа, сек |
 | 0x0054 | `TIMETALK` | uint8 | RW | `time_talk` | Длительность разговора до открытия, сек |
 | 0x0055 | `TIMEOPEN` | uint8 | RW | `time_open` | Время удержания открытой двери, сек |

@@ -1,6 +1,8 @@
 # Спецификация проекта Zintercom (DIYRuZ)
 # Для ИИ агентов
 
+> Индекс документации — [README.md](README.md).
+
 ## 1. Назначение
 
 Zintercom — прошивка Zigbee-устройства (CC2530, Z-Stack 3.0.2) для управления координатным
@@ -15,11 +17,20 @@ Zintercom — прошивка Zigbee-устройства (CC2530, Z-Stack 3.0.
 - переключение режимов кнопкой или из zigbee2mqtt (z2m).
 
 Режимы (`ModeOpen`): `Never`, `Once`, `Always`, `Drop`.
-Режим звука (`ModeSound`): 1 — звук в трубку (`HANDSET_PIN = 1`),
-0 — звук на динамик (`CATCH_PIN = 0`, BLUE_LED горит).
+
+Режим звука (`ModeSound`) и логика выводов `CATCH_PIN`/`HANDSET_PIN`/`ANSWER_PIN`
+(покой, `Talk`, `Open`, Sound ON/OFF) описаны в [zcl_app.md](zcl_app.md#режим-звука-modesound);
+электрический протокол линии домофона — [intercom_protocol.md](intercom_protocol.md).
+
+Звонок обрабатывается в `zclApp_BellStarted`: при `ModeOpen != Never` ставится
+`APP_TALK_START_EVT` (`TimeRing`) и отправляется `SendOnOff_CmdOn`; при каждом
+звонке также ставится контрольный `APP_BELL_STOP_EVT` (`TimeBell`) → `zclApp_RingEnd()`.
+При `ModeOpen == Never` звонок не обрабатывается. **TODO: режим `Never` сейчас
+в работе, требует исправления** (`// TODO fix Never mode` в `zclApp_BellStarted`).
 
 Конечный автомат звонка: `Idle → Ring → Talk → Open → Idle` —
-граф состояний в [ring_sequence.md](ring_sequence.md).
+граф состояний и таблица переходов в [ring_sequence.md](ring_sequence.md),
+вариант сценария по каждому режиму `ModeOpen` — в [call_state_diagrams.md](call_state_diagrams.md).
 Сценарий звонка — цепочка событий `APP_TALK_START_EVT → APP_OPEN_DOOR_EVT → APP_RING_END_EVT`.
 Сон/работа (battery mode): граф в [sleep_work_modes.md](sleep_work_modes.md).
 
@@ -27,10 +38,14 @@ Zintercom — прошивка Zigbee-устройства (CC2530, Z-Stack 3.0.
 - `HAL_BOARD_TARGET` — Рабочий вариант (4 LED: RGB + белый из V1.0).
 - `HAL_BOARD_CHDTECH_DEV` — Dev. board. Отличается дополнительно сконфигурированным UART для вывода лога;
 
-Конфигурация режимов питания: `ZIC_BATTERY_MODE` — End Device от 2×AA
+Файлы производства/сборки — в папке `hardware/`:
+- `Schematic_Zintercom_rgb.png` — принципиальная схема устройства
+
+Конфигурация режимов питания: `ZIC_BATTERY_MODE` — End Device от 2×AAA
 (sleep + power manager, reporting по событиям); сетевое питание — Router.
 
-Сборка: IAR Embedded Workbench 8.3 for 8051 (`IarBuild.exe CC2530DB/GenericApp.ewp
+Сборка: IAR Embedded Workbench for 8051 v10.40.1 (на основе IAR Embedded Workbench
+shared components 8.3) (`IarBuild.exe CC2530DB/GenericApp.ewp
 -make CHDTECH_DEV_End`). Версия прошивки обновляется скриптом `ver.py` в
 `Source/version.c` при каждой сборке.
 
@@ -45,12 +60,18 @@ Zintercom — прошивка Zigbee-устройства (CC2530, Z-Stack 3.0.
 
 1. Звонок (импульс на `P0_0`) → `hal_key` ISR → событие `KEY_CHANGE` в задаче приложения.
 2. Конечный автомат `Idle → Ring → Talk → Open → Idle` управляется цепочкой
-   событий-таймеров OSAL (`APP_TALK_START_EVT`, `APP_OPEN_DOOR_EVT`, `APP_RING_END_EVT`);
+   событий-таймеров OSAL (`APP_TALK_START_EVT`, `APP_OPEN_DOOR_EVT`,
+   `APP_RING_END_EVT`) + контрольным `APP_BELL_STOP_EVT` (`TimeBell`) →
+   `zclApp_RingEnd()`; звонок обрабатывает `zclApp_BellStarted`
+   (при `ModeOpen == Never` звонок не обрабатывается);
 3. Кнопка `P2_0`: короткий клик — смена `ModeOpen`; двойной клик — переключение
-   `ModeSound`; удержание (>2 с) — сброс режимов (во время звонка — TODO);
-   долгое удержание (10 с) — factory reset. Если устройство не подключено к Zigbee сети,
-   удержание (1 с) — factory reset. Кнопка не работает, пока идёт звонок
-   (`isWaitForTalkStart`).
+   `ModeSound`; удержание >2 с — сброс режимов (`ModeOpen = Never`, Sound On);
+   удержание >1 с **только вне сети Zigbee** — factory reset + join
+   (`FACTORY_RESET_HOLD_TIME_FAST`); удержание >10 с **только в сети Zigbee** —
+   выход из сети + join (`FACTORY_RESET_HOLD_TIME_LONG`). Во время звонка
+   (`State != Idle`) 1 клик / двойной клик / >2 с — **ничего** (открытие двери
+   при `Never` и drop звонка — TODO в коде). Кнопка не работает, пока идёт звонок.
+   Полная логика кнопки — в [zcl_app.md](zcl_app.md#5-логика-кнопки-zclapp_btnclicks-zclapp_handlekeys).
 4. Обработчик внутренних сообщений — `zclApp_event_loop()`; все внутренние события
    приложения объявлены в `Source/zcl_app.h`.
 5. Изменённые атрибуты отправляются в z2m через BDB reporting
@@ -138,14 +159,14 @@ endpoint 1), значения атрибутов Basic / Power Config / OnOff, �
 ## 4. Модуль `zstack-lib` — общие утилиты Z-Stack
 
 Библиотека общих модулей для проектов HomeAutomation (git submodule
-→ https://github.com/diyruz/zstack-lib.git). В сборку Zintercom входят:  
-`commissioning.c` (подключение к сети, exponential backoff rejoin),  
-`factory_reset.c` (factory reset по долгому удержанию кнопки),  
-`hal_key.c` (ISR-обработка кнопок/звонка, debounce, KEY_CHANGE),  
-`bettery.c` (ADC-батарея → Power Config reporting, battery mode),  
-`Debug.c` (логи), `utils.c` (mapRange, adcReadSampled).  
-Остальные файлы библиотеки (`ds18b20.c`, `mhz19.c`, `senseair.c`, `hal_i2c.c`,
-`tl_resetter.c`) в прошивку не входят.
+→ https://github.com/diyruz/zstack-lib.git). В сборку Zintercom входят:
+`commissioning.c` (подключение к сети, exponential backoff rejoin),
+`factory_reset.c` (factory reset по долгому удержанию кнопки),
+`hal_key.c` (ISR-обработка кнопок/звонка, debounce, KEY_CHANGE),
+`bettery.c` (ADC-батарея → Power Config reporting, battery mode),
+`Debug.c` (логи), `utils.c` (mapRange, adcReadSampled).
+Остальные файлы библиотеки в прошивку не входят.
+**Модуль нельзя пушить в оригинал** — изменения только локально + `zstack-lib.patch`.
 
 **Подробное описание — в [zstack-lib.md](zstack-lib.md).**
 
@@ -185,5 +206,5 @@ endpoint 1), значения атрибутов Basic / Power Config / OnOff, �
 - Конфигурационные макросы — в `Source/preinclude.h`, не в `CMakeLists.txt`
   (он только для индексации IDE).
 - `Source/version.c` — генерируемый, обновлять `python ver.py` перед сборкой.
-- После изменений в `Source/` или `zstack-lib/` пересобрать в IAR EW 8.3 и положить
-  hex в `firmwares/`.
+- После изменений в `Source/` или `zstack-lib/` пересобрать в IAR EW for 8051 10.40.1
+  и положить hex в `firmwares/`.

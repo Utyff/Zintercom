@@ -9,6 +9,16 @@ Git submodule → https://github.com/diyruz/zstack-lib.git
 > **Внимание:** изменения в `zstack-lib/` затрагивают другие проекты
 > HomeAutomation — вносить осторожно. Имя файла `bettery.c` содержит
 > намеренную опечатку — не переименовывать без обновления ссылок.
+>
+> **Модуль `zstack-lib` нельзя пушить в оригинал** (diyruz/zstack-lib) — он общий
+> для проектов HomeAutomation. Все изменения коммитятся только локально в submodule
+> и сохраняются в `zstack-lib.patch` как часть проекта Zintercom.
+
+## Локальные изменения: `zstack-lib.patch`
+
+Формат — diff; применять `git apply` / `patch -p1` в папке `zstack-lib/`
+после clone/submodule update. (Правило «нельзя пушить в оригинал» —
+в начале файла.)
 
 ## 1. Файлы, участвующие в сборке Zintercom
 

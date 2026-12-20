@@ -37,7 +37,6 @@
  * GLOBAL VARIABLES
  */
 static byte zclApp_TaskID;
-static byte isWaitForTalkStart;
 
 #if defined(ZIC_BATTERY_MODE)
 // Timeout before go to sleep.
@@ -72,6 +71,7 @@ static void zclApp_OneReport(void);
 static void zclApp_ConfigInit(bool restart);
 
 static void zclApp_BtnClicks(byte count);
+static void zclApp_BellStarted(void);
 static void zclApp_TalkStart(void);
 static void zclApp_OpenDoor(void);
 static void zclApp_RingEnd(void);
@@ -106,7 +106,6 @@ void zclApp_Init(byte task_id) {
     zclApp_RestoreAttributesFromNV();
 
     zclApp_TaskID = task_id;
-    isWaitForTalkStart = false;
 
     bdb_RegisterSimpleDescriptor(&zclApp_FirstEP);
 
@@ -211,6 +210,11 @@ uint16 zclApp_event_loop(uint8 task_id, uint16 events) {
         return events ^ APP_SAVE_ATTRS_EVT;
     }
 
+    if (events & APP_BELL_STOP_EVT) {
+        zclApp_RingEnd();
+        return events ^ APP_BELL_STOP_EVT;
+    }
+
     if (events & APP_TALK_START_EVT) {
         zclApp_TalkStart();
         return events ^ APP_TALK_START_EVT;
@@ -248,7 +252,7 @@ uint16 zclApp_event_loop(uint8 task_id, uint16 events) {
 
 #if defined(ZIC_BATTERY_MODE)
     if (events & APP_GOTO_SLEEP_EVT) {
-        if (zclApp_State.State == Idle && !isWaitForTalkStart) {
+        if (zclApp_State.State == Idle) {
             HalLedSet(HAL_LED_ALL, HAL_LED_MODE_OFF);
             osal_pwrmgr_task_state(zclApp_TaskID, PWRMGR_CONSERVE);
         } else {
@@ -278,31 +282,10 @@ static void zclApp_HandleKeys(byte portAndAction, byte keyCode) {
 
     if (portAndAction & KEY_INCOME_PORT) { // Income ring pin P0_0 TODO add check Income pin
         if (portAndAction & HAL_KEY_PRESS) {
-            // osal_stop_timerEx(zclApp_TaskID, APP_RING_STOP_EVT); // TODO stop Ring in mode Never
-            // osal_start_timerEx(zclApp_TaskID, APP_RING_STOP_EVT, zclApp_Config.TimeBell * 1000);
-            if (zclApp_State.State == Idle) {
-                LREPMaster((uint8 *)"Bell start\r\n");
-
-                if (!isWaitForTalkStart) { // when first bell income, ring start
-                    isWaitForTalkStart = true;
-                    // start delay before - talk > open|drop
-                    // osal_stop_timerEx(zclApp_TaskID, APP_TALK_START_EVT);
-                    osal_start_timerEx(zclApp_TaskID, APP_TALK_START_EVT, zclApp_Config.TimeRing * 1000);
-
-                    // send Zigbee binding command
-                    afAddrType_t indirect_DstAddr = {.addrMode = (afAddrMode_t)AddrNotPresent, .endPoint = 0, .addr.shortAddr = 0};
-                    zclGeneral_SendOnOff_CmdOn(zclApp_FirstEP.EndPoint, &indirect_DstAddr, FALSE, bdb_getZCLFrameCounter());
-                }
-
-                // set status Ring
-                zclApp_State.State = Ring;
-                zclApp_OneReport();
-            } else {
-                LREP("Wrong status for PRESS %d\r\n", zclApp_State.State);
-            }
+            zclApp_BellStarted();
         } else { // in case (portAndAction & HAL_KEY_RELEASE)
-            LREPMaster((uint8 *)"Bell stop\r\n");
             if (zclApp_State.State == Ring) {
+                LREPMaster((uint8 *)"Bell stop\r\n");
                 // set status Idle
                 zclApp_State.State = Idle;
                 zclApp_OneReport();
@@ -352,7 +335,7 @@ static void zclApp_BtnClicks(byte count) {
 
     switch (count) {
     case 1:
-        if (zclApp_State.State == Idle && !isWaitForTalkStart) {
+        if (zclApp_State.State == Idle) {
             // if we don't have income ring - change mode
             if (zclApp_Config.ModeOpen < Drop) {
                 zclApp_Config.ModeOpen++;
@@ -382,7 +365,7 @@ static void zclApp_BtnClicks(byte count) {
         break;
     case 255:
         LREP("Btn hold. State %d\r\n", zclApp_State.State);
-        if (zclApp_State.State == Idle && !isWaitForTalkStart) {
+        if (zclApp_State.State == Idle) {
             // if we don't have income ring - reset mode
             zclApp_Config.ModeOpen = Never;
             zclApp_Config.ModeSound = SOUND_ENABLED;
@@ -400,6 +383,31 @@ static void zclApp_BtnClicks(byte count) {
     default:
         break;
     }
+}
+
+/**
+ * Called when bell start.
+ * Start timer for start talk phase.
+ */
+static void zclApp_BellStarted(void) { // TODO fix Never mode
+    LREPMaster((uint8 *)"Bell start\r\n");
+    if (zclApp_State.State == Idle) {
+        // new ring start
+        if (zclApp_Config.ModeOpen != Never) {
+            // start delay before - talk > open|drop
+            osal_start_timerEx(zclApp_TaskID, APP_TALK_START_EVT, zclApp_Config.TimeRing * 1000);
+
+            // send Zigbee binding command
+            afAddrType_t indirect_DstAddr = {.addrMode = (afAddrMode_t)AddrNotPresent, .endPoint = 0, .addr.shortAddr = 0};
+            zclGeneral_SendOnOff_CmdOn(zclApp_FirstEP.EndPoint, &indirect_DstAddr, FALSE, bdb_getZCLFrameCounter());
+
+            // set status Ring
+            zclApp_State.State = Ring;
+            zclApp_OneReport();
+        }
+    }
+    osal_stop_timerEx(zclApp_TaskID, APP_BELL_STOP_EVT);
+    osal_start_timerEx(zclApp_TaskID, APP_BELL_STOP_EVT, zclApp_Config.TimeBell * 1000);
 }
 
 /**
@@ -456,13 +464,15 @@ static void zclApp_RingEnd(void) {
     HANDSET_PIN = !zclApp_Config.ModeSound;
     ANSWER_PIN = 0;
 
+    // stop Ring sequence
+    osal_stop_timerEx(zclApp_TaskID, APP_TALK_START_EVT);
+
     afAddrType_t indirect_DstAddr = {.addrMode = (afAddrMode_t)AddrNotPresent, .endPoint = 0, .addr.shortAddr = 0};
     zclGeneral_SendOnOff_CmdOff(zclApp_FirstEP.EndPoint, &indirect_DstAddr, FALSE, bdb_getZCLFrameCounter());
 
     if (zclApp_Config.ModeOpen == Once) {
         zclApp_Config.ModeOpen = Never;
     }
-    isWaitForTalkStart = false;
     zclApp_State.State = Idle;
     zclApp_OneReport();
     osal_start_timerEx(zclApp_TaskID, APP_WORK_LED_EVT, 50); // change LEDs

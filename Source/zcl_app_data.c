@@ -94,7 +94,7 @@ CONST zclAttrRec_t zclApp_AttrsFirstEP[] = {
     // #if defined( ZIC_BATTERY_MODE )
     {POWER_CFG, {ATTRID_POWER_CFG_BATTERY_VOLTAGE, ZCL_UINT8, RR, (void *)&zclBattery_Voltage}},
     /**
-     * FYI: calculating battery percentage can be tricky, since this device can be powered from 2xAA or 1xCR2032 batteries
+     * FYI: calculating battery percentage can be tricky, since this device can be powered from 2xAAA or 1xCR2032 batteries
      * */
     {POWER_CFG, {ATTRID_POWER_CFG_BATTERY_PERCENTAGE_REMAINING, ZCL_UINT8, RR, (void *)&zclBattery_PercentageRemainig}},
     // #endif

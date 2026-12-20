@@ -37,8 +37,8 @@ stateDiagram-v2
 
     Work --> Decision: таймаут KEEP_WORK_TIME (5 с) без действий
 
-    Decision --> Sleep: State == Idle<br/>и !isWaitForTalkStart<br/>(LED off, PWRMGR_CONSERVE)
-    Decision --> Work: State != Idle или звонок ещё не обработан<br/>(isWaitForTalkStart — перезапуск<br/>APP_GOTO_SLEEP_EVT ещё на 5 с)
+    Decision --> Sleep: State == Idle<br/>(LED off, PWRMGR_CONSERVE)
+    Decision --> Work: State != Idle (звонок идёт)<br/>(перезапуск<br/>APP_GOTO_SLEEP_EVT ещё на 5 с)
 
     state Sleep {
         S: PWRMGR_CONSERVE<br/>MCU засыпает между событиями<br/>LED погашены
@@ -55,21 +55,19 @@ stateDiagram-v2
 | 2 | Звонок: P0_0 (`KEY_INCOME_PORT`) press/release | Stay Work | `zclApp_HandleKeys` (`zcl_app.c:176`) | в начале обработчика — `zclApp_KeepWork()`: HOLD + перезапуск 5-сек таймера |
 | 3 | Кнопка P2_0 press/release | Sleep → Work | ISR `hal_key` → `KEY_CHANGE` → `zclApp_HandleKeys` | пробуждение по прерыванию; `zclApp_KeepWork()` продлевает работу |
 | 4 | `APP_GOTO_SLEEP_EVT` при `State == Idle` | Work → Sleep | `zclApp_event_loop` (`zcl_app.c:315-323`) | `HalLedSet(HAL_LED_ALL, OFF)`, `PWRMGR_CONSERVE` |
-| 5 | `APP_GOTO_SLEEP_EVT` при `State != Idle` или `isWaitForTalkStart` | Stay Work | `zclApp_event_loop` | звонок активен/ожидает разговора — перезапуск `APP_GOTO_SLEEP_EVT` ещё на `KEEP_WORK_TIME` |
+| 5 | `APP_GOTO_SLEEP_EVT` при `State != Idle` | Stay Work | `zclApp_event_loop` | звонок активен (`State != Idle`) — перезапуск `APP_GOTO_SLEEP_EVT` ещё на `KEEP_WORK_TIME` |
 
 ## Замечания по коду
 
 - **Единственная точка входа в сон** — `APP_GOTO_SLEEP_EVT` при
-  `State == Idle && !isWaitForTalkStart` (единственный вызов
+  `State == Idle` (единственный вызов
   `PWRMGR_CONSERVE` в battery-режиме).
 - **`zclApp_KeepWork()`** вызывается из двух мест: `zclApp_Init` (стартовое окно
   5 с) и `zclApp_HandleKeys` (нажатие кнопки или входящий звонок). Zigbee-активность
   (приём сообщений, ZCL-команды) сон **не** продлевает — end device во сне
   буферизуется родительским роутером, сообщения доставятся при следующем пробуждении.
-- **Защита от сна во время звонка** — проверка
-  `State == Idle && !isWaitForTalkStart` в обработчике `APP_GOTO_SLEEP_EVT`:
-  пока идёт Ring-последовательность (`Ring`/`Talk`/`Open`) или звонок только что
-  зафиксирован (`isWaitForTalkStart` — окно `TimeRing` до начала разговора),
+- **Защита от сна во время звонка** — проверка `State == Idle` в обработчике
+  `APP_GOTO_SLEEP_EVT`: пока идёт Ring-последовательность (`Ring`/`Talk`/`Open`),
   таймер просто перезапускается.
 - **`KEEP_WORK_TIME` (5000) < `FACTORY_RESET_HOLD_TIME_LONG` (10000)** —
   против комментария в `zcl_app.c:42-43`. При удержании кнопки >5 с устройство
@@ -82,5 +80,6 @@ stateDiagram-v2
 
 ## Связанные файлы
 
-- Ring sequence: [doc/ring_sequence.md](ring_sequence.md)
-- Общая документация приложения: [doc/zcl_app.md](zcl_app.md)
+- Общая документация приложения: [zcl_app.md](zcl_app.md)
+- Ring sequence: [ring_sequence.md](ring_sequence.md)
+- Индекс документации: [README.md](README.md)
