@@ -30,15 +30,18 @@ z2m-конвертер `converters/DIYRuZ_Zintercom.js` должен быть с
 | `TimeRing` | 3 | uint8 | Секунд звонка до ответа |
 | `TimeTalk` | 2 | uint8 | Секунд разговора до открытия |
 | `TimeOpen` | 2 | uint8 | Секунд удержания открытой двери |
-| `TimeBell` | 2 | uint8 | Секунд после звонка до контрольного завершения сценария (`APP_BELL_STOP_EVT` → `zclApp_RingEnd()`); ставится при каждом звонке P0_0 (`zclApp_BellStarted`), в т.ч. при `ModeOpen == Never` |
+| `TimeBell` | 2 | uint8 | Секунд после звонка до контрольного завершения сценария (`APP_BELL_STOP_EVT` → `zclApp_RingEnd()`); ставится в `zclApp_BellStarted` при звонке P0_0 только в состояниях `Idle`/`Ring` (в т.ч. при `ModeOpen == Never`), в `Talk`/`Open` не перезапускается |
 | `TimeReport` | 30 (battery) / 1 (DC) | uint8 | Периодичность report в минутах |
 
 `TimeReport` зависит от питания: в `ZIC_BATTERY_MODE` устройство спит, поэтому
 интервал 30 мин; при сетевом питании — 1 мин.
 
 `TimeBell` контрольный таймер `APP_BELL_STOP_EVT`
-(`TimeBell` сек) ставится в `zclApp_BellStarted` при каждом звонке P0_0 и по
-истечении вызывает `zclApp_RingEnd()` — защита от зависшего звонка.
+(`TimeBell` сек) ставится в `zclApp_BellStarted` при звонке P0_0 **только в
+состояниях `Idle`/`Ring`** и по истечении вызывает `zclApp_RingEnd()` —
+защита от зависшего звонка. При входе в `Talk` таймер отменяется
+(`zclApp_TalkStart`); повторный звонок во время `Talk`/`Open` его не
+перезапускает.
 
 ## 3. Состояние устройства (`device_state_t zclApp_State`)
 

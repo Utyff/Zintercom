@@ -89,7 +89,7 @@ ZIC_BATTERY_MODE - На этапе компиляции добавляет/уд�
 | `APP_TALK_START_EVT` | `zclApp_TalkStart()` — начало разговора; ставится в `zclApp_BellStarted` при звонке P0_0 на `TimeRing` сек (только если `ModeOpen != Never`) |
 | `APP_OPEN_DOOR_EVT` | `zclApp_OpenDoor()` — открытие двери; ставится в `zclApp_TalkStart` на `TimeTalk` сек (режимы `Once`/`Always`) |
 | `APP_RING_END_EVT` | `zclApp_RingEnd()` — завершение сценария; ставится в `zclApp_TalkStart`/`zclApp_OpenDoor` на `TimeTalk`/`TimeOpen` сек |
-| `APP_BELL_STOP_EVT` | `zclApp_RingEnd()` — контрольный таймер завершения звонка; ставится в `zclApp_BellStarted` при **каждом** звонке P0_0 на `TimeBell` сек (в т.ч. при `ModeOpen == Never`) |
+| `APP_BELL_STOP_EVT` | `zclApp_RingEnd()` — контрольный таймер завершения звонка; ставится в `zclApp_BellStarted` при звонке P0_0 **только в состояниях `Idle`/`Ring`** на `TimeBell` сек (в т.ч. при `ModeOpen == Never`); отменяется при входе в `Talk` (`zclApp_TalkStart`) |
 | `APP_WORK_LED_EVT` | Вызов `zclApp_WorkWithLEDs()` → обновление LED (сном не управляет) |
 | `APP_GOTO_SLEEP_EVT` (battery mode) | Если `State == Idle` — гасит все LED и `PWRMGR_CONSERVE` (сон); иначе перезапускает таймер ещё на `KEEP_WORK_TIME` (звонок идёт) |
 
@@ -102,16 +102,19 @@ ZIC_BATTERY_MODE - На этапе компиляции добавляет/уд�
   `KEEP_WORK_TIME`). Любое действие пользователя продлевает бодрствование.
 - **Звонок** (`KEY_INCOME_PORT`, P0_0):
   по **переднему фронту** (PRESS) вызывает `zclApp_BellStarted()`:
-  - если `State == Idle` и `ModeOpen != Never` — запускает `APP_TALK_START_EVT`
-    на `TimeRing * 1000` мс и отправляет `zclGeneral_SendOnOff_CmdOn`
-    (уведомление «звонок» для z2m/сценариев); затем `State = Ring` + отчёт;
-  - если `State == Idle` и `ModeOpen == Never` — звонок НЕ обрабатывается
-    (**TODO — режим `Never` сейчас в работе, требует исправления**,
-    `// TODO fix Never mode`): таймер не ставится, `State` остаётся `Idle`,
-    `SendOnOff_CmdOn` не отправляется;
-  - при **каждом** звонке P0_0 ставится контрольный `APP_BELL_STOP_EVT` на
-    `TimeBell * 1000` мс → по истечении `zclApp_RingEnd()` (защита от зависшего
-    звонка); атрибут `TimeBell` (0x0057) снова используется.
+  - если `State == Idle` — запускает этап `Ring` во всех режимах:
+    отправляет `zclGeneral_SendOnOff_CmdOn` (уведомление «звонок» для
+    z2m/сценариев), затем `State = Ring` + отчёт;
+  - если `ModeOpen != Never` — дополнительно ставит `APP_TALK_START_EVT`
+    на `TimeRing * 1000` мс (фаза `Talk/Open`);
+  - если `ModeOpen == Never` — таймер не ставится: сценарий останавливается
+    на этапе `Ring`, дверь автоматически не открывается (завершение по
+    `APP_BELL_STOP_EVT` / `TimeBell`);
+  - при звонке P0_0 в состояниях **`Idle`/`Ring`** ставится контрольный
+    `APP_BELL_STOP_EVT` на `TimeBell * 1000` мс → по истечении
+    `zclApp_RingEnd()` (защита от зависшего звонка); в `Talk`/`Open`
+    таймер не перезапускается, а при входе в `Talk` отменяется;
+    атрибут `TimeBell` (0x0057) снова используется.
   По **отпусканию линии** (RELEASE), если `State == Ring` — возврат `State = Idle`
   + отчёт («Bell stop»); иначе лог «Wrong status for RELEASE».
   Таймеры сценария и пины **не сбрасываются**.
@@ -127,11 +130,15 @@ ZIC_BATTERY_MODE - На этапе компиляции добавляет/уд�
 Шаговый автомат `zclApp_RingRun`/`APP_RING_RUN_EVT` удалён. Сценарий — цепочка
 событий-таймеров, каждое событие ставит следующее:
 
-- **Idle → Ring**: по переднему фронту звонка P0_0 (`zclApp_BellStarted`),
-  если `ModeOpen != Never`; `APP_TALK_START_EVT` через `TimeRing` сек;
-  плюс контрольный `APP_BELL_STOP_EVT` через `TimeBell` сек. При `ModeOpen == Never`
-  звонок не обрабатывается (State остаётся `Idle`).
-- **Ring → Talk** (`zclApp_TalkStart`): `ANSWER_PIN = 1`; если `ModeSound` —
+- **Idle → Ring**: по переднему фронту звонка P0_0 (`zclApp_BellStarted`) —
+  этап `Ring` ставится в любом режиме (`SendOnOff_CmdOn`, `State = Ring`);
+  `APP_TALK_START_EVT` через `TimeRing` сек ставится только при
+  `ModeOpen != Never`; плюс контрольный `APP_BELL_STOP_EVT` через `TimeBell`
+  сек (только в состояниях `Idle`/`Ring`).
+  При `ModeOpen == Never` сценарий завершается по `APP_BELL_STOP_EVT`
+  (`zclApp_RingEnd`), без фаз `Talk/Open`.
+- **Ring → Talk** (`zclApp_TalkStart`): отменяет `APP_BELL_STOP_EVT`
+  (страховка больше не нужна); `ANSWER_PIN = 1`; если `ModeSound` —
   `HANDSET_PIN = 1` (звук в трубку), иначе `CATCH_PIN = 0` (звук на динамик);
   `State = Talk`; дальше: при `Once`/`Always` — `APP_OPEN_DOOR_EVT` через
   `TimeTalk` сек, при `Drop` — `APP_RING_END_EVT` через `TimeTalk` сек
@@ -175,7 +182,7 @@ P2_0; счётчик кликов; таймеры `APP_BTN_HOLD_EVT` (`BTN_HOLD_
     срабатывает **только если устройство НЕ в сети Zigbee**
     (`bdbAttributes.bdbNodeIsOnANetwork == false`, устройство работает самостоятельно)
     → `zclFactoryResetter_ResetToFN()` → `bdb_resetLocalAction()`: выход из сети,
-    очистка NV и повторный **join в Zigbee сеть** (commissioning, `TC_LINKKEY_JOIN`).
+    очистка NV и повторный **join в Zigbee сеть** (commissioning).
   - **>2 сек** (`BTN_HOLD_TIME` = 2000 мс, `zclApp_BtnClicks(255)`): сброс режимов
     `ModeOpen = Never`, `ModeSound = SOUND_ENABLED`, `HANDSET_PIN = 0`, `CATCH_PIN = 1`.
     **ВНИМАНИЕ: в текущем коде выполняется всегда, независимо от наличия сети Zigbee**
@@ -191,13 +198,13 @@ P2_0; счётчик кликов; таймеры `APP_BTN_HOLD_EVT` (`BTN_HOLD_
 
 ### Во время звонка (`State != Idle`: `Ring`/`Talk`/`Open`)
 
-- **1 клик**: в текущем коде — **ничего** (TODO: «if we have income ring, and mode
-  is Never - open door» — закомментировано; открытие двери при `Never` не реализовано).
+- **1 клик**: в текущем коде — **ничего** (TODO: открытие двери текущим звонком
+  при `Never` осознанно оставлено — `ANSWER_PIN = 1` даёт результат только
+  в фазе `Talk`).
 - **2 клика (двойной клик)**: **ничего** — смена `ModeSound` выполняется только при
   `State == Idle` (иначе просто мигает LED, `showSound`).
 - **Удержание (>2 сек, `APP_BTN_HOLD_EVT` → `BtnClicks(255)`)**: **ничего**
-  (TODO: «if we have income ring > drop» — закомментировано; прерывание звонка /
-  drop не реализовано). При этом >1 сек без сети и >10 сек в сети по-прежнему
+  (TODO: прерывание звонка / drop не реализовано). При этом >1 сек без сети и >10 сек в сети по-прежнему
   запускают factory reset/join через `zclFactoryResetter_HandleKeys` (он вызывается
   из `zclApp_HandleKeys` до подсчёта кликов и состоянием звонка не ограничен).
 - Фактически управление звонком идёт только от линии домофона (P0_0):

@@ -283,15 +283,9 @@ static void zclApp_HandleKeys(byte portAndAction, byte keyCode) {
     if (portAndAction & KEY_INCOME_PORT) { // Income ring pin P0_0 TODO add check Income pin
         if (portAndAction & HAL_KEY_PRESS) {
             zclApp_BellStarted();
-        } else { // in case (portAndAction & HAL_KEY_RELEASE)
-            if (zclApp_State.State == Ring) {
-                LREPMaster((uint8 *)"Bell stop\r\n");
-                // set status Idle
-                zclApp_State.State = Idle;
-                zclApp_OneReport();
-            } else {
-                LREP("Wrong status for RELEASE %d\r\n", zclApp_State.State);
-            }
+        } else {
+            // In case (portAndAction & HAL_KEY_RELEASE)
+            LREPMaster((uint8 *)"Income ring release\r\n");
         }
     }
 
@@ -344,10 +338,8 @@ static void zclApp_BtnClicks(byte count) {
             }
             zclApp_OneReport();
         } else {
-            // TODO  if we have income ring, and mode is Never - open door
-            // if (zclApp_State.State == Ring && zclApp_Config.ModeOpen == Never) {
-            //     zclApp_Config.ModeOpen = Once;
-            // }
+            // TODO: open the door by the current ring call (manual answer) -
+            // not implemented: ANSWER_PIN = 1 only works during Talk phase.
         }
         LREP("Click. Mode %d, state %d\r\n", zclApp_Config.ModeOpen, zclApp_State.State);
         showMode = true;
@@ -388,26 +380,32 @@ static void zclApp_BtnClicks(byte count) {
 /**
  * Called when bell start.
  * Start timer for start talk phase.
+ * All modes run the Ring stage: state = Ring + binding OnOff On command.
+ * Never mode stops here - no Talk phase, no door opening.
  */
-static void zclApp_BellStarted(void) { // TODO fix Never mode
+static void zclApp_BellStarted(void) {
     LREPMaster((uint8 *)"Bell start\r\n");
+
     if (zclApp_State.State == Idle) {
         // new ring start
+        // start delay before - talk > open|drop
+        // (Never mode has no Talk phase - no door opening)
         if (zclApp_Config.ModeOpen != Never) {
-            // start delay before - talk > open|drop
             osal_start_timerEx(zclApp_TaskID, APP_TALK_START_EVT, zclApp_Config.TimeRing * 1000);
-
-            // send Zigbee binding command
-            afAddrType_t indirect_DstAddr = {.addrMode = (afAddrMode_t)AddrNotPresent, .endPoint = 0, .addr.shortAddr = 0};
-            zclGeneral_SendOnOff_CmdOn(zclApp_FirstEP.EndPoint, &indirect_DstAddr, FALSE, bdb_getZCLFrameCounter());
-
-            // set status Ring
-            zclApp_State.State = Ring;
-            zclApp_OneReport();
         }
+
+        // send Zigbee binding command
+        afAddrType_t indirect_DstAddr = {.addrMode = (afAddrMode_t)AddrNotPresent, .endPoint = 0, .addr.shortAddr = 0};
+        zclGeneral_SendOnOff_CmdOn(zclApp_FirstEP.EndPoint, &indirect_DstAddr, FALSE, bdb_getZCLFrameCounter());
+
+        // set status Ring
+        zclApp_State.State = Ring;
+        zclApp_OneReport();
     }
-    osal_stop_timerEx(zclApp_TaskID, APP_BELL_STOP_EVT);
-    osal_start_timerEx(zclApp_TaskID, APP_BELL_STOP_EVT, zclApp_Config.TimeBell * 1000);
+    if (zclApp_State.State == Idle || zclApp_State.State == Ring) {
+        osal_stop_timerEx(zclApp_TaskID, APP_BELL_STOP_EVT);
+        osal_start_timerEx(zclApp_TaskID, APP_BELL_STOP_EVT, zclApp_Config.TimeBell * 1000);
+    }
 }
 
 /**
@@ -418,6 +416,8 @@ static void zclApp_BellStarted(void) { // TODO fix Never mode
  * Run timer for next step.
  */
 static void zclApp_TalkStart(void) {
+    osal_stop_timerEx(zclApp_TaskID, APP_BELL_STOP_EVT);
+
     // Connect Handset-Up imitator to the line
     ANSWER_PIN = 1;
     // Disconnect the handset or its imitator from the line
@@ -534,9 +534,9 @@ static void zclApp_WorkWithLEDs(void) {
  * 1 call bdb_RepChangedAttrValue report all reportable attributes in cluster
  */
 static void zclApp_OneReport(void) {
-    // #if defined(ZIC_BATTERY_MODE)
-    //     zclBattery_Report();
-    // #endif
+#if defined(ZIC_BATTERY_MODE)
+    zclBattery_Report();
+#endif
     bdb_RepChangedAttrValue(zclApp_FirstEP.EndPoint, ZCL_INTERCOM, ATTRID_STATE);
 }
 

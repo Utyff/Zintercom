@@ -13,11 +13,14 @@
 ```
 
 - Звонок P0_0 (PRESS) в состоянии `Idle` обрабатывается `zclApp_BellStarted`:
-  при `ModeOpen != Never` состояние переводится в `Ring`, запускается
-  `APP_TALK_START_EVT` на `TimeRing` сек и отправляется `SendOnOff_CmdOn`;
-  при каждом звонке также ставится контрольный `APP_BELL_STOP_EVT` (`TimeBell`)
-  → `zclApp_RingEnd()`. При `ModeOpen == Never` звонок не обрабатывается
-  (State остаётся `Idle`, только `APP_BELL_STOP_EVT`).
+  во всех режимах (в т.ч. `Never`) состояние переводится в `Ring` и
+  отправляется `SendOnOff_CmdOn`; при `ModeOpen != Never` дополнительно
+  ставится `APP_TALK_START_EVT` на `TimeRing` сек. Контрольный
+  `APP_BELL_STOP_EVT` (`TimeBell`) → `zclApp_RingEnd()` ставится при звонке
+  **только в состояниях `Idle`/`Ring`**; при входе в `Talk` он отменяется,
+  повторный звонок во время `Talk`/`Open` его не перезапускает.
+  При `ModeOpen == Never` сценарий останавливается на этапе `Ring`:
+  дверь автоматически не открывается.
 - Кнопка P2_0 во время звонка сейчас **ничего не делает** (открытие двери при
   `Never` и прерывание звонка — TODO в коде `zclApp_BtnClicks`); единственное
   действие кнопки, доступное во время звонка, — factory reset/join по долгому
@@ -27,39 +30,38 @@
 
 ## Режим Never
 
-**TODO — режим `Never` сейчас в работе, требует исправления.**
-Дверь никогда не открывается автоматически. В текущем коде при `ModeOpen == Never`
-звонок вообще не обрабатывается: `zclApp_BellStarted` не ставит таймер
-`APP_TALK_START_EVT` (ветка `if (zclApp_Config.ModeOpen != Never)`), `State`
-остаётся `Idle`, шлётся только `APP_BELL_STOP_EVT` на `TimeBell` сек
-(→ `zclApp_RingEnd`). `SendOnOff_CmdOn` при этом НЕ отправляется.
+Дверь никогда не открывается автоматически. Звонок обрабатывается — этап `Ring`:
+состояние переводится в `Ring`, отправляется `SendOnOff_CmdOn` (уведомление
+о звонке через привязку), горит LED. Таймер `APP_TALK_START_EVT` не ставится —
+фазы `Talk/Open` нет. После `TimeBell` сек контрольный `APP_BELL_STOP_EVT`
+вызывает `zclApp_RingEnd()` (сброс пинов, `SendOnOff_CmdOff`, `State = Idle`).
 
 ```mermaid
 stateDiagram-v2
     [*] --> Idle
 
-    Idle --> Idle: звонок P0_0 (PRESS)<br/>ModeOpen == Never:<br/>APP_TALK_START_EVT НЕ ставится<br/>State остаётся Idle<br/>APP_BELL_STOP_EVT = TimeBell сек<br/>→ zclApp_RingEnd
+    Idle --> Ring: звонок P0_0 (PRESS)<br/>ModeOpen == Never:<br/>APP_TALK_START_EVT НЕ ставится<br/>SendOnOff_CmdOn, State = Ring
 
-    note right of Idle
-        В текущем коде при Never
-        звонок не переводит в Ring:
-        нет SendOnOff_CmdOn,
-        нет ANSWER/HANDSET/CATCH.
-    end note
+    state Ring {
+        [*] --> Звоним
+        Звоним: ждём APP_BELL_STOP_EVT (TimeBell сек)<br/>дверь автоматически не открывается
+    }
+
+    Ring --> Idle: APP_BELL_STOP_EVT (TimeBell истёк)<br/>zclApp_RingEnd<br/>сброс пинов, SendOnOff_CmdOff
 ```
 
 **Таблица переходов:**
 
 | № | Событие / триггер | Переход | Условия |
 |---|---|---|---|
-| 1 | Звонок P0_0 (PRESS), `State == Idle`, `ModeOpen == Never` | Idle → Idle | `zclApp_BellStarted`: таймер `APP_TALK_START_EVT` не ставится, `State` не меняется, `SendOnOff_CmdOn` не отправляется; ставится `APP_BELL_STOP_EVT` на `TimeBell` сек |
-| 2 | `APP_BELL_STOP_EVT` (TimeBell) | Idle → Idle | `zclApp_RingEnd`; сброс пинов, `SendOnOff_CmdOff` |
-| 3 | RELEASE линии P0_0 | без перехода | в `Idle` — «Wrong status for RELEASE» |
-| 4 | Клик/long press кнопки P2_0 во время звонка | без перехода | в текущем коде — TODO (раньше: Never → Once и drop звонка) |
+| 1 | Звонок P0_0 (PRESS), `State == Idle`, `ModeOpen == Never` | Idle → Ring | `zclApp_BellStarted`: `APP_TALK_START_EVT` не ставится, отправляется `SendOnOff_CmdOn`, `State = Ring` + отчёт; ставится `APP_BELL_STOP_EVT` на `TimeBell` сек |
+| 2 | `APP_BELL_STOP_EVT` (TimeBell) | Ring → Idle | `zclApp_RingEnd`; сброс пинов, `SendOnOff_CmdOff` |
+| 3 | RELEASE линии P0_0 | Ring → Idle | `State = Idle` + отчёт ("Bell stop") |
+| 4 | Клик/long press кнопки P2_0 во время звонка | без перехода | в текущем коде — TODO (открытие двери текущим звонком; осознанно не реализовано: `ANSWER_PIN = 1` работает только в фазе `Talk`) |
 
-> **Примечание:** раньше (до правок) `Never` и `Drop` давали одинаковый сценарий
-> Ring → Talk → RingEnd; в текущем коде `Never` звонок не обрабатывает.
-> Открытие двери текущим звонком при `Never` — TODO.
+> **Примечание:** раньше (до правок) при `Never` звонок вообще не обрабатывался;
+> теперь этап `Ring` выполняется в любом режиме, а `Never` отличается тем,
+> что не запускает фазу `Talk/Open`.
 
 ---
 
@@ -197,12 +199,16 @@ stateDiagram-v2
 - **`APP_RING_RUN_EVT` / `APP_RING_STOP_EVT`** удалены в этом комите; сценарий
   идёт по цепочке `APP_TALK_START_EVT → APP_OPEN_DOOR_EVT → APP_RING_END_EVT`.
   Атрибут `TIMEBELL` (`TimeBell`) снова используется: контрольный таймер
-  `APP_BELL_STOP_EVT` (`TimeBell` сек) ставится при каждом звонке P0_0
-  (`zclApp_BellStarted`) и по истечении вызывает `zclApp_RingEnd()`.
-- **`Never` и `Drop`** в текущем коде различаются: при `Never` звонок не
-  обрабатывается (`zclApp_BellStarted` не ставит `APP_TALK_START_EVT`), при
-  `Drop` — сценарий Ring → Talk → RingEnd без открытия. **TODO: режим `Never`
-  сейчас в работе, требует исправления** (`// TODO fix Never mode`);
-  ручное открытие текущим звонком при `Never` — тоже TODO.
+  `APP_BELL_STOP_EVT` (`TimeBell` сек) ставится в `zclApp_BellStarted` при
+  звонке P0_0 только в состояниях `Idle`/`Ring` и по истечении вызывает
+  `zclApp_RingEnd()`. При входе в `Talk` (`zclApp_TalkStart`) таймер
+  отменяется; повторный звонок во время `Talk`/`Open` его не
+  перезапускает — сценарий завершается штатно по `APP_RING_END_EVT`.
+- **`Never`** отличается от остальных режимов только тем, что в
+  `zclApp_BellStarted` не ставится `APP_TALK_START_EVT`: этап `Ring`
+  выполняется в любом режиме (состояние `Ring`, `SendOnOff_CmdOn`), но при
+  `Never` фаза `Talk/Open` не запускается — дверь автоматически не
+  открывается. Открытие двери текущим звонком по клику кнопки — осознанно
+  оставленный TODO (`zclApp_BtnClicks`).
 - Значения таймеров по умолчанию (`zcl_app_data.c`): `TimeRing=3`, `TimeTalk=2`,
   `TimeOpen=2`, `TimeBell=2` (сек), `TimeReport=30` (мин).

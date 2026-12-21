@@ -18,16 +18,16 @@ extern "C" {
 // Application Events
 #define APP_REPORT_EVT 0x0001
 #define APP_SAVE_ATTRS_EVT 0x0002
-#define APP_BELL_STOP_EVT 0x0400
-#define APP_TALK_START_EVT 0x0004
-#define APP_OPEN_DOOR_EVT 0x0008
-#define APP_RING_END_EVT 0x0010
-#define APP_WORK_LED_EVT 0x0020
-#define APP_BTN_CLICK_EVT 0x0040
-#define APP_BTN_HOLD_EVT 0x0080
-#define APP_BTN_DOUBLE_EVT 0x0100
+#define APP_BELL_STOP_EVT 0x0004
+#define APP_TALK_START_EVT 0x0008
+#define APP_OPEN_DOOR_EVT 0x0010
+#define APP_RING_END_EVT 0x0020
+#define APP_WORK_LED_EVT 0x0040
+#define APP_BTN_CLICK_EVT 0x0080
+#define APP_BTN_HOLD_EVT 0x0100
+#define APP_BTN_DOUBLE_EVT 0x0200
 #if defined(ZIC_BATTERY_MODE)
-#define APP_GOTO_SLEEP_EVT 0x0200
+#define APP_GOTO_SLEEP_EVT 0x0400
 #endif
 
 /*********************************************************************
@@ -120,7 +120,6 @@ extern uint16 zclApp_BatteryVoltageRawAdc;
 
 extern application_config_t zclApp_Config;
 extern device_state_t zclApp_State;
-// APP_TODO: Declare application specific attributes here
 
 /*********************************************************************
  * FUNCTIONS

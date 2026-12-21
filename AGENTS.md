@@ -18,7 +18,7 @@ Zintercom (DIYRuZ) — прошивка Zigbee-устройства для уп�
 - Компилируемые определения: `__IAR_SYSTEMS_ICC__`, `HAL_BOARD_CHDTECH_DEV`, `ZIC_BATTERY_MODE`
   (battery mode — вариант с 2xAAA; для сетевого питания — `HAL_BOARD_TARGET`).
 - `add_definitions(-include preinclude.h)` — `Source/preinclude.h` включается в каждый TU принудительно,
-  это основное место конфигурации (TC_LINKKEY_JOIN, кнопки, дебаг-UART, INT_HEAP_LEN).
+  это основное место конфигурации (кнопки, дебаг-UART, INT_HEAP_LEN).
 - C11, стиль кода — `.clang-format`.
 - `Source/version.c`, во время сборки, генерируется скриптом `ver.py` (дата сборки) — не править руками.
   Версия обновляется при каждой сборке запуском - `python ver.py`.
@@ -57,7 +57,7 @@ Zintercom (DIYRuZ) — прошивка Zigbee-устройства для уп�
 - Конфигурационные макросы менять в `Source/preinclude.h`, а не в `CMakeLists.txt`.
 - Пины домофона: `ANSWER_PIN`, `HANDSET_PIN`, `CATCH_PIN` (см. `zcl_app.c`);
   звонок — вход KEY_INCOME_PORT (P0), кнопка — KEY1_PORT (P2_0) через ISR.
-- Комиссионинг: `TC_LINKKEY_JOIN` + `requestNewTrustCenterLinkKey = FALSE` (нужен
-  `#define TP2_LEGACY_ZC` на координаторе, чтобы подключения шли через роутеры).
+- Комиссионинг: для подключения End Device через роутеры нужен
+  `#define TP2_LEGACY_ZC` на координаторе.
 - `zstack-lib/bettery.c` — имя файла с опечаткой (не `battery.c`), не переименовывать
   без обновления ссылок.

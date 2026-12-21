@@ -23,10 +23,13 @@ Zintercom — прошивка Zigbee-устройства (CC2530, Z-Stack 3.0.
 электрический протокол линии домофона — [intercom_protocol.md](intercom_protocol.md).
 
 Звонок обрабатывается в `zclApp_BellStarted`: при `ModeOpen != Never` ставится
-`APP_TALK_START_EVT` (`TimeRing`) и отправляется `SendOnOff_CmdOn`; при каждом
-звонке также ставится контрольный `APP_BELL_STOP_EVT` (`TimeBell`) → `zclApp_RingEnd()`.
-При `ModeOpen == Never` звонок не обрабатывается. **TODO: режим `Never` сейчас
-в работе, требует исправления** (`// TODO fix Never mode` в `zclApp_BellStarted`).
+`APP_TALK_START_EVT` (`TimeRing`) → фаза `Talk/Open`; контрольный
+`APP_BELL_STOP_EVT` (`TimeBell`) → `zclApp_RingEnd()` ставится при звонке
+только в состояниях `Idle`/`Ring` и отменяется при входе в `Talk`.
+Во всех режимах (в т.ч. `Never`) звонок переводит состояние в `Ring` и
+отправляет привязанную команду `SendOnOff_CmdOn` (уведомление о звонке).
+При `ModeOpen == Never` сценарий останавливается на этапе `Ring` — без фаз
+`Talk/Open`, дверь автоматически не открывается.
 
 Конечный автомат звонка: `Idle → Ring → Talk → Open → Idle` —
 граф состояний и таблица переходов в [ring_sequence.md](ring_sequence.md),
@@ -61,9 +64,10 @@ shared components 8.3) (`IarBuild.exe CC2530DB/GenericApp.ewp
 1. Звонок (импульс на `P0_0`) → `hal_key` ISR → событие `KEY_CHANGE` в задаче приложения.
 2. Конечный автомат `Idle → Ring → Talk → Open → Idle` управляется цепочкой
    событий-таймеров OSAL (`APP_TALK_START_EVT`, `APP_OPEN_DOOR_EVT`,
-   `APP_RING_END_EVT`) + контрольным `APP_BELL_STOP_EVT` (`TimeBell`) →
+   `APP_RING_END_EVT`) + контрольным `APP_BELL_STOP_EVT` (`TimeBell`,
+   только в `Idle`/`Ring`, отменяется в `Talk`) →
    `zclApp_RingEnd()`; звонок обрабатывает `zclApp_BellStarted`
-   (при `ModeOpen == Never` звонок не обрабатывается);
+   (режим `Never` — только этап `Ring`, без открытия двери);
 3. Кнопка `P2_0`: короткий клик — смена `ModeOpen`; двойной клик — переключение
    `ModeSound`; удержание >2 с — сброс режимов (`ModeOpen = Never`, Sound On);
    удержание >1 с **только вне сети Zigbee** — factory reset + join
@@ -141,7 +145,7 @@ endpoint 1), значения атрибутов Basic / Power Config / OnOff, �
 
 Подключается принудительно (`add_definitions(-include preinclude.h)`) при компиляции каждого файла проекта.
 Основное место конфигурации проекта: defines стека
-(`TC_LINKKEY_JOIN`, `NV_INIT/NV_RESTORE`, `TP2_LEGACY_ZC`, `ZCL_*`, `BDB_*`),
+(`NV_INIT/NV_RESTORE`, `TP2_LEGACY_ZC`, `ZCL_*`, `BDB_*`),
 `HAL_KEY`/`ISR_KEYINTERRUPT`/`HAL_LED`/`BLINK_LEDS`, `POWER_SAVING` при
 `ZIC_BATTERY_MODE`, тайминги `BTN_HOLD_TIME` (2000 мс) и
 `FACTORY_RESET_HOLD_TIME_LONG` (10000 мс), финальное подключение `hal_board_cfg.h`.
@@ -179,7 +183,7 @@ endpoint 1), значения атрибутов Basic / Power Config / OnOff, �
     │        │
     │        ├─> zcl_app_data.c (атрибуты, simple descriptor, дефолты)
     │        ├─> version.c (дата сборки → лог/DATE_CODE)
-    │        ├─> commissioning.c (подключение к сети, TC_LINKKEY_JOIN)
+    │        ├─> commissioning.c (подключение к сети)
     │        ├─> factory_reset.c (10с hold → ZDO factory reset)
     │        ├─> bettery.c (ADC → Power Config reporting, battery mode)
     │        ├─> Debug.c (логи), utils.c (mapRange, adcReadSampled)
@@ -194,8 +198,7 @@ endpoint 1), значения атрибутов Basic / Power Config / OnOff, �
   (`zigbeeModel: DIY_Zintercom`, model `DIYRuZ_Zintercom`); кластер `ZCL_INTERCOM`
   0x0101, атрибуты 0x0050–0x0057. Должен оставаться синхронным с `zcl_app_data.c`.
 - **Координатор**: для подключения End Device через роутеры нужен
-  `#define TP2_LEGACY_ZC` на координаторе и `TC_LINKKEY_JOIN` +
-  `requestNewTrustCenterLinkKey = FALSE` в прошивке.
+  `#define TP2_LEGACY_ZC` на координаторе.
 - **Прочее**: GPIO-управление реле домофона, RGB-светодиод и 1 белый из первой версии устройства, debug-UART (TTCC),
 - **Прошивка** устройства через модуль SmartRF04EB. Файлы прошивки генерируются в папке - `firmwares/`.
 

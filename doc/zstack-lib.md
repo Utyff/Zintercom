@@ -24,7 +24,7 @@ Git submodule → https://github.com/diyruz/zstack-lib.git
 
 ### 1.1. `commissioning.c` — комиссия (подключение к сети)
 
-Задача `zclCommissioning_event_loop` (зависит от `TC_LINKKEY_JOIN`): обработка
+Задача `zclCommissioning_event_loop`: обработка
 `ZDO_STATE_CHANGE` (старт/остановка BDB-комиссионинга), `ZDO_MATCH_DESC` (регистрация
 дескрипторов), обработка состояний `bdbCommissioningModeMsg_t`
 (start/end, steered, network found, join, rejoin, rejoin status, leave).
