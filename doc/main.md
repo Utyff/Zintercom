@@ -73,8 +73,9 @@ shared components 8.3) (`IarBuild.exe CC2530DB/GenericApp.ewp
    удержание >1 с **только вне сети Zigbee** — factory reset + join
    (`FACTORY_RESET_HOLD_TIME_FAST`); удержание >10 с **только в сети Zigbee** —
    выход из сети + join (`FACTORY_RESET_HOLD_TIME_LONG`). Во время звонка
-   (`State != Idle`) 1 клик / двойной клик / >2 с — **ничего** (открытие двери
-   при `Never` и drop звонка — TODO в коде). Кнопка не работает, пока идёт звонок.
+   (`State != Idle`): клик при этапе `Ring` — ручной ответ с открытием двери
+   (в любом режиме, включая `Never`), удержание >2 с — drop звонка;
+   двойной клик — без действий.
    Полная логика кнопки — в [zcl_app.md](zcl_app.md#5-логика-кнопки-zclapp_btnclicks-zclapp_handlekeys).
 4. Обработчик внутренних сообщений — `zclApp_event_loop()`; все внутренние события
    приложения объявлены в `Source/zcl_app.h`.

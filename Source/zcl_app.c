@@ -40,9 +40,12 @@ static byte zclApp_TaskID;
 
 #if defined(ZIC_BATTERY_MODE)
 // Timeout before go to sleep.
-// TODO Must be bigger than - FACTORY_RESET_HOLD_TIME_LONG
 #define KEEP_WORK_TIME 5000
 #endif
+
+// Delay between manual answer (ANSWER_PIN = 1) and door opening
+// (ANSWER_PIN = 0, line break) in ms
+#define MANUAL_OPEN_DELAY 300
 
 // for Old LED
 static byte showMode = false;
@@ -72,9 +75,12 @@ static void zclApp_ConfigInit(bool restart);
 
 static void zclApp_BtnClicks(byte count);
 static void zclApp_BellStarted(void);
+static void zclApp_DoTalk(void);
+static void zclApp_ManualAnswer(void);
 static void zclApp_TalkStart(void);
 static void zclApp_OpenDoor(void);
 static void zclApp_RingEnd(void);
+static void zclApp_RingDrop(void);
 static void zclApp_WorkWithLEDs(void);
 #if defined(ZIC_BATTERY_MODE)
 static void zclApp_KeepWork(void);
@@ -280,7 +286,7 @@ static void zclApp_HandleKeys(byte portAndAction, byte keyCode) {
     zclApp_KeepWork();
 #endif
 
-    if (portAndAction & KEY_INCOME_PORT) { // Income ring pin P0_0 TODO add check Income pin
+    if (portAndAction & KEY_INCOME_PORT && keyCode & KEY_INCOME_PIN) { // Income ring pin P0_0
         if (portAndAction & HAL_KEY_PRESS) {
             zclApp_BellStarted();
         } else {
@@ -289,7 +295,7 @@ static void zclApp_HandleKeys(byte portAndAction, byte keyCode) {
         }
     }
 
-    if (portAndAction & KEY1_PORT) { // Button pin P2_0  TODO add check BUTTON pin
+    if (portAndAction & KEY1_PORT && keyCode & KEY1_PIN) { // Button pin P2_0
         zclFactoryResetter_HandleKeys(portAndAction, keyCode);
         if (portAndAction & HAL_KEY_PRESS) {
             LREP("%ld Key pressed. Clicks - %d\r\n", osal_getClock(), zclApp_State.clicks);
@@ -317,7 +323,7 @@ static void zclApp_HandleKeys(byte portAndAction, byte keyCode) {
 /**
  * Button click logic.
  * 1 click: In Idle state - change mode: Never>Once>Always>Drop
- *          In Ring state and mode Never - open door
+ *          In Ring state - manual answer: open door by the current call
  * Double click: In Idle state - change sound mode
  * Long click: In Idle state - reset mode to Never & Sound On
  *             Other state - drop ring
@@ -337,9 +343,9 @@ static void zclApp_BtnClicks(byte count) {
                 zclApp_Config.ModeOpen = Never;
             }
             zclApp_OneReport();
-        } else {
-            // TODO: open the door by the current ring call (manual answer) -
-            // not implemented: ANSWER_PIN = 1 only works during Talk phase.
+        } else if (zclApp_State.State == Ring) {
+            // manual answer: open the door by the current ring call
+            zclApp_ManualAnswer();
         }
         LREP("Click. Mode %d, state %d\r\n", zclApp_Config.ModeOpen, zclApp_State.State);
         showMode = true;
@@ -365,9 +371,8 @@ static void zclApp_BtnClicks(byte count) {
             CATCH_PIN = 1;
             zclApp_OneReport();
         } else {
-            // if we have income ring > TODO drop
-            // if (zclApp_State.State == Ring ) {
-            // }
+            // if we have income ring - drop the current call
+            zclApp_RingDrop();
         }
         showMode = true;
         showSound = true;
@@ -403,9 +408,50 @@ static void zclApp_BellStarted(void) {
         zclApp_OneReport();
     }
     if (zclApp_State.State == Idle || zclApp_State.State == Ring) {
+        // Every incoming call retains the status Ring.
         osal_stop_timerEx(zclApp_TaskID, APP_BELL_STOP_EVT);
         osal_start_timerEx(zclApp_TaskID, APP_BELL_STOP_EVT, zclApp_Config.TimeBell * 1000);
     }
+}
+
+/**
+ * Enter Talk stage: answer the line (ANSWER_PIN = 1), disconnect
+ * the handset or its imitator by ModeSound, set State = Talk and
+ * report. Also stops pending APP_TALK_START_EVT / APP_BELL_STOP_EVT
+ * (pending wait and bell guard are not needed in Talk stage).
+ * Used by zclApp_TalkStart, zclApp_ManualAnswer, zclApp_RingDrop.
+ */
+static void zclApp_DoTalk(void) {
+    // we answer now - pending talk wait and bell guard are not needed
+    osal_stop_timerEx(zclApp_TaskID, APP_TALK_START_EVT);
+    osal_stop_timerEx(zclApp_TaskID, APP_BELL_STOP_EVT);
+
+    // Connect Handset-Up imitator to the line (answer)
+    ANSWER_PIN = 1;
+    // Disconnect the handset or its imitator from the line
+    if (zclApp_Config.ModeSound == SOUND_ENABLED) {
+        HANDSET_PIN = 1;
+    } else {
+        CATCH_PIN = 0;
+    }
+    zclApp_State.State = Talk;
+    zclApp_OneReport();
+}
+
+/**
+ * Manual answer by button click during Ring phase.
+ * Immediately answers the line (ANSWER_PIN = 1, as zclApp_TalkStart),
+ * then after MANUAL_OPEN_DELAY ms opens the door (ANSWER_PIN = 0,
+ * line break) in any ModeOpen mode, including Never.
+ * Call scenario finishes via APP_OPEN_DOOR_EVT -> APP_RING_END_EVT.
+ */
+static void zclApp_ManualAnswer(void) {
+    LREPMaster((uint8 *)"Manual answer\r\n");
+
+    zclApp_DoTalk();
+
+    // open the door right away - line break after a short pause
+    osal_start_timerEx(zclApp_TaskID, APP_OPEN_DOOR_EVT, MANUAL_OPEN_DELAY);
 }
 
 /**
@@ -416,18 +462,7 @@ static void zclApp_BellStarted(void) {
  * Run timer for next step.
  */
 static void zclApp_TalkStart(void) {
-    osal_stop_timerEx(zclApp_TaskID, APP_BELL_STOP_EVT);
-
-    // Connect Handset-Up imitator to the line
-    ANSWER_PIN = 1;
-    // Disconnect the handset or its imitator from the line
-    if (zclApp_Config.ModeSound == SOUND_ENABLED) {
-        HANDSET_PIN = 1;
-    } else {
-        CATCH_PIN = 0;
-    }
-    zclApp_State.State = Talk;
-    zclApp_OneReport();
+    zclApp_DoTalk();
 
     // next step
     if (zclApp_Config.ModeOpen == Once || zclApp_Config.ModeOpen == Always) {
@@ -441,13 +476,17 @@ static void zclApp_TalkStart(void) {
  * Open door phase.
  * Disconnect Handset-Up imitator and creating a line break.
  * Sends attribute report.
+ * Note: this event is scheduled only when door opening is expected
+ * (auto - modes Once/Always, or manual answer in any mode),
+ * so no additional mode check is needed here.
  */
 static void zclApp_OpenDoor(void) {
-    if (zclApp_Config.ModeOpen == Once || zclApp_Config.ModeOpen == Always) {
-        ANSWER_PIN = 0;
-        zclApp_State.State = Open;
-        zclApp_OneReport();
-    }
+    // Manual answer opens the door in any mode (incl. Never),
+    // auto path reaches here only for Once/Always
+    ANSWER_PIN = 0;
+    zclApp_State.State = Open;
+    zclApp_OneReport();
+
     // next step
     osal_start_timerEx(zclApp_TaskID, APP_RING_END_EVT, zclApp_Config.TimeOpen * 1000);
 }
@@ -476,6 +515,36 @@ static void zclApp_RingEnd(void) {
     zclApp_State.State = Idle;
     zclApp_OneReport();
     osal_start_timerEx(zclApp_TaskID, APP_WORK_LED_EVT, 50); // change LEDs
+}
+
+/**
+ * Drop the current call by long button press (any state != Idle:
+ * Ring, Talk or Open).
+ * Stops all pending ring-sequence timers.
+ * In Ring state - goes through the Talk stage (answers the line,
+ * ANSWER_PIN = 1) and ends the call after TimeTalk seconds without
+ * door opening - the same scenario as Drop mode: Ring -> Talk -> RingEnd.
+ * In Talk/Open state - ends the call immediately via zclApp_RingEnd().
+ */
+static void zclApp_RingDrop(void) {
+    LREPMaster((uint8 *)"Ring drop\r\n");
+
+    // stop the whole ring sequence timers
+    osal_stop_timerEx(zclApp_TaskID, APP_TALK_START_EVT);
+    osal_stop_timerEx(zclApp_TaskID, APP_OPEN_DOOR_EVT);
+    osal_stop_timerEx(zclApp_TaskID, APP_RING_END_EVT);
+    osal_stop_timerEx(zclApp_TaskID, APP_BELL_STOP_EVT);
+
+    if (zclApp_State.State == Ring) {
+        // go through the Talk stage - answer the line (as in Drop mode)
+        zclApp_DoTalk();
+
+        // end the call after TimeTalk, without door opening
+        osal_start_timerEx(zclApp_TaskID, APP_RING_END_EVT, zclApp_Config.TimeTalk * 1000);
+    } else {
+        // already in Talk/Open - finish the call
+        zclApp_RingEnd();
+    }
 }
 
 /**

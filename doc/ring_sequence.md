@@ -39,6 +39,8 @@ stateDiagram-v2
 
     Ring --> Talk: APP_TALK_START_EVT<br/>zclApp_TalkStart
 
+    Ring --> Talk: клик кнопки P2_0 (ручной ответ)<br/>zclApp_ManualAnswer<br/>APP_OPEN_DOOR_EVT через MANUAL_OPEN_DELAY (300 мс)
+
     Talk --> Open: APP_OPEN_DOOR_EVT (TimeTalk)<br/>MODE=Once/Always<br/>ANSWER_PIN = 0
     Talk --> Idle: APP_RING_END_EVT (TimeTalk)<br/>MODE=Drop<br/>zclApp_RingEnd
 
@@ -50,6 +52,8 @@ stateDiagram-v2
     Open --> Idle: APP_RING_END_EVT (TimeOpen)<br/>zclApp_RingEnd
 
     Ring --> Idle: звонок завершён (TimeBell истёк, ModeOpen == Never)<br/>zclApp_RingEnd
+
+    Ring --> Idle: удержание кнопки P2_0 (>2 с)<br/>zclApp_RingDrop:<br/>Ring → Talk (ответ, ANSWER_PIN = 1)<br/>APP_RING_END_EVT через TimeTalk<br/>затем zclApp_RingEnd
 
     Ring --> Idle: отпущена линия домофона<br/>(RELEASE P0_0, State == Ring)<br/>без RingEnd
     Talk --> Idle: отпущена линия домофона<br/>(RELEASE P0_0, State != Idle)
@@ -70,12 +74,18 @@ stateDiagram-v2
 | 3а | Звонок P0_0 (PRESS), `State == Talk || State == Open` | без перехода | `zclApp_BellStarted` | повторный звонок во время разговора/открытой двери: `APP_TALK_START_EVT` не ставится, `APP_BELL_STOP_EVT` **не перезапускается** (страховка не нужна — сценарий завершит `APP_RING_END_EVT`) |
 | 4 | Линия отпущена (RELEASE P0_0) | Ring/Talk/Open → Idle | `zclApp_HandleKeys` | если `State == Ring` — просто `State = Idle` + отчёт («Bell stop»); иначе лог «Wrong status for RELEASE». **Таймеры сценария и пины не сбрасываются** |
 | 5 | `APP_TALK_START_EVT` | Ring → Talk | `zclApp_TalkStart` | **отменяет `APP_BELL_STOP_EVT`** (страховка больше не нужна); `ANSWER_PIN = 1`; при `ModeSound` — `HANDSET_PIN = 1`, иначе `CATCH_PIN = 0`. **Трубка всегда отключена от линии — линией управляет устройство Zigbee Intercom**; `State = Talk`; дальше: `Once/Always` → `APP_OPEN_DOOR_EVT` через `TimeTalk` сек, иначе (`Drop`) → `APP_RING_END_EVT` через `TimeTalk` сек |
-| 6 | `APP_OPEN_DOOR_EVT` | Talk → Open | `zclApp_OpenDoor` | `Once/Always`: `ANSWER_PIN = 0` (разрыв линии), `State = Open`; трубка по-прежнему отключена — линией управляет устройство; всегда ставит `APP_RING_END_EVT` через `TimeOpen` сек |
+| 5а | Клик кнопки P2_0, `State == Ring` | Ring → Talk | `zclApp_BtnClicks(1)` → `zclApp_ManualAnswer` | **ручной ответ**: отменяет `APP_TALK_START_EVT` и `APP_BELL_STOP_EVT`; `ANSWER_PIN = 1`; трубка отключается по `ModeSound`; `State = Talk`; через `MANUAL_OPEN_DELAY` (300 мс) → `APP_OPEN_DOOR_EVT` (дверь открывается сразу, **в любом режиме, включая `Never`**); `TimeRing`/`TimeTalk` в этом пути не используются |
+| 6 | `APP_OPEN_DOOR_EVT` | Talk → Open | `zclApp_OpenDoor` | `ANSWER_PIN = 0` (разрыв линии), `State = Open`; трубка по-прежнему отключена — линией управляет устройство; всегда ставит `APP_RING_END_EVT` через `TimeOpen` сек. Событие ставится только там, где открытие ожидается: авто (`Once`/`Always`) или ручной ответ |
 | 7 | `APP_RING_END_EVT` | Talk/Open → Idle | `zclApp_RingEnd` | сброс пинов (`CATCH/HANDSET/ANSWER`), `SendOnOff_CmdOff`, `Once → Never`, `State = Idle`, отчёт, `APP_WORK_LED_EVT` через 50 мс |
 | 8 | `APP_BELL_STOP_EVT` (`TimeBell` сек) | Ring → Idle | `zclApp_RingEnd` | ставится при звонке P0_0 только в состояниях `Idle`/`Ring`; в фазе `Talk` отменяется в `zclApp_TalkStart`, повторный звонок в `Talk`/`Open` его не перезапускает (страховка от зависшего звонка на этапе `Ring`) |
+| 9 | Удержание кнопки P2_0 (>2 с, `APP_BTN_HOLD_EVT` → `BtnClicks(255)`), `State != Idle` | Ring → Talk → Idle (или Talk/Open → Idle) | `zclApp_BtnClicks(255)` → `zclApp_RingDrop` | Останавливает все таймеры сценария (`APP_TALK_START_EVT`, `APP_OPEN_DOOR_EVT`, `APP_RING_END_EVT`, `APP_BELL_STOP_EVT`). При `State == Ring`: проходит этап **Talk** (`ANSWER_PIN = 1`, трубка отключается по `ModeSound`, `State = Talk`) и ставит `APP_RING_END_EVT` через `TimeTalk` сек — сценарий Ring → Talk → RingEnd **как в режиме `Drop`**, дверь **не** открывается; при `State == Talk/Open`: завершение сразу через `zclApp_RingEnd()` (сброс пинов, `SendOnOff_CmdOff`, `State = Idle`, отчёт); при `Once` — `ModeOpen → Never` |
 
 Действия кнопки P2_0 (клики, двойной клик, удержание, factory reset) во время
-звонка не меняют состояния сценария — см. таблицу переходов и замечания в
+звонка меняют сценарий только в двух случаях: клик при `State == Ring` —
+ручной ответ с открытием двери (строка 5а), удержание >2 с при `State != Idle`
+— drop звонка (строка 9). Остальные действия кнопки во время звонка
+(двойной клик, клик в `Talk`/`Open`) состояний не меняют — см. таблицу
+переходов и замечания в
 [zcl_app.md](zcl_app.md#5-логика-кнопки-zclapp_btnclicks-zclapp_handlekeys).
 
 ## Замечания по коду
@@ -99,9 +109,17 @@ stateDiagram-v2
   При `Drop` — полноценный сценарий Ring → Talk → RingEnd без открытия двери.
   Графы по всем режимам — в
   [call_state_diagrams.md](call_state_diagrams.md).
-- **TODO: открытие двери текущим звонком по клику кнопки при `Never`**
-  (`zclApp_BtnClicks`) — осознанно не реализовано: `ANSWER_PIN = 1` даёт
-  результат только в фазе `Talk`; во время этапа `Ring` открытие двери невозможно.
+- **Ручной ответ (клик кнопки при `Ring`)**: `zclApp_ManualAnswer` отвечает на
+  линию (`ANSWER_PIN = 1`) и через `MANUAL_OPEN_DELAY` (300 мс, `zcl_app.c`)
+  открывает дверь (`ANSWER_PIN = 0`), **в любом режиме, включая `Never`**.
+  Таймеры `APP_TALK_START_EVT`/`APP_BELL_STOP_EVT` отменяются; `TimeRing`/`TimeTalk`
+  в этом пути не используются; сценарий завершается штатно
+  `APP_OPEN_DOOR_EVT → APP_RING_END_EVT`.
+- **Drop звонка (удержание >2 с при `State != Idle`)**: `zclApp_RingDrop`
+  останавливает все таймеры сценария. При `State == Ring` проходит этап `Talk`
+  (ответ на линию, `ANSWER_PIN = 1`) и завершает звонок через `TimeTalk` сек —
+  сценарий Ring → Talk → RingEnd как в режиме `Drop`, дверь не открывается;
+  при `State == Talk/Open` — завершение сразу через `zclApp_RingEnd()`.
 - **RELEASE линии**: при отпускании линии домофона (P0_0) состояние просто
   возвращается в `Idle`. Ожидаемые таймеры `APP_TALK_START_EVT` /
   `APP_OPEN_DOOR_EVT` / `APP_RING_END_EVT` не останавливаются, пины не сбрасываются;

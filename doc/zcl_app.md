@@ -146,11 +146,21 @@ ZIC_BATTERY_MODE - На этапе компиляции добавляет/уд�
   см. [Режим звука](#режим-звука-modesound).
 - **`Talk` → `Open`** (`zclApp_OpenDoor`): `ANSWER_PIN = 0` (разрыв линии),
   `State = Open`; всегда `APP_RING_END_EVT` через `TimeOpen` сек. В `Open`
-  трубка остаётся отключённой — линией управляет устройство.
+  трубка остаётся отключённой — линией управляет устройство. Событие ставится
+  только там, где открытие ожидается: авто (`Once`/`Always`) или ручной ответ
+  (`zclApp_ManualAnswer`, в любом режиме).
+- **Ручной ответ** (`zclApp_ManualAnswer`, клик кнопки при `State == Ring`):
+  отвечает на линию немедленно (`ANSWER_PIN = 1`, трубка отключается по
+  `ModeSound` — как в `zclApp_TalkStart`), отменяет `APP_TALK_START_EVT` и
+  `APP_BELL_STOP_EVT`; через `MANUAL_OPEN_DELAY` (300 мс) ставит
+  `APP_OPEN_DOOR_EVT` — дверь открывается сразу, **в любом режиме, включая
+  `Never`**. Таймеры `TimeRing`/`TimeTalk` в этом пути не используются;
+  сценарий завершается штатно `APP_OPEN_DOOR_EVT → APP_RING_END_EVT`.
 - **Завершение** (`zclApp_RingEnd`): все пины в покой (`CATCH/HANDSET/ANSWER`),
   отправка `zclGeneral_SendOnOff_CmdOff`, `Once → Never`, `State = Idle`,
   отчёт атрибутов, `APP_WORK_LED_EVT` через 50 мс. Вызывается также по
-  контрольному `APP_BELL_STOP_EVT` (`TimeBell`).
+  контрольному `APP_BELL_STOP_EVT` (`TimeBell`) и по drop звонка
+  (`zclApp_RingDrop`).
 
 Полный граф состояний и таблица переходов — в [ring_sequence.md](ring_sequence.md),
 варианты сценария по режимам `ModeOpen` — в [call_state_diagrams.md](call_state_diagrams.md).
@@ -198,16 +208,26 @@ P2_0; счётчик кликов; таймеры `APP_BTN_HOLD_EVT` (`BTN_HOLD_
 
 ### Во время звонка (`State != Idle`: `Ring`/`Talk`/`Open`)
 
-- **1 клик**: в текущем коде — **ничего** (TODO: открытие двери текущим звонком
-  при `Never` осознанно оставлено — `ANSWER_PIN = 1` даёт результат только
-  в фазе `Talk`).
+- **1 клик**:
+  - при `State == Ring` — **ручной ответ** (`zclApp_ManualAnswer`): ответ на
+    линию (`ANSWER_PIN = 1`) и через 300 мс (`MANUAL_OPEN_DELAY`) открытие
+    двери (`ANSWER_PIN = 0`) — работает **в любом режиме, включая `Never`**;
+    таймеры `APP_TALK_START_EVT`/`APP_BELL_STOP_EVT` отменяются, сценарий
+    завершается штатно `APP_OPEN_DOOR_EVT → APP_RING_END_EVT`.
+  - при `State == Talk`/`Open` — **ничего** (звонок уже обрабатывается,
+    повторный ответ не требуется).
 - **2 клика (двойной клик)**: **ничего** — смена `ModeSound` выполняется только при
   `State == Idle` (иначе просто мигает LED, `showSound`).
-- **Удержание (>2 сек, `APP_BTN_HOLD_EVT` → `BtnClicks(255)`)**: **ничего**
-  (TODO: прерывание звонка / drop не реализовано). При этом >1 сек без сети и >10 сек в сети по-прежнему
-  запускают factory reset/join через `zclFactoryResetter_HandleKeys` (он вызывается
-  из `zclApp_HandleKeys` до подсчёта кликов и состоянием звонка не ограничен).
-- Фактически управление звонком идёт только от линии домофона (P0_0):
+- **Удержание (>2 сек, `APP_BTN_HOLD_EVT` → `BtnClicks(255)`)**: при
+  `State == Ring` — **drop звонка** (`zclApp_RingDrop`): останавливаются все
+  таймеры сценария, проходит этап `Talk` (ответ на линию, `ANSWER_PIN = 1`)
+  и через `TimeTalk` сек звонок завершается через `zclApp_RingEnd()` —
+  сценарий Ring → Talk → RingEnd как в режиме `Drop`, дверь не открывается.
+  При `State == Talk/Open` — завершение сразу через `zclApp_RingEnd()`.
+  При этом >1 сек без сети и >10 сек в сети по-прежнему запускают factory
+  reset/join через `zclFactoryResetter_HandleKeys` (он вызывается из
+  `zclApp_HandleKeys` до подсчёта кликов и состоянием звонка не ограничен).
+- Управление звонком также идёт от линии домофона (P0_0):
   RELEASE линии → `State = Idle`; `APP_BELL_STOP_EVT` (`TimeBell`) → `zclApp_RingEnd()`.
 
 ### Прочее

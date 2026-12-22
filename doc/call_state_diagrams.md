@@ -1,6 +1,7 @@
 # Графы переходов состояний во время вызова по режимам
 
-По коду `Source/zcl_app.c` (коммит «ring circle rework»).
+По коду `Source/zcl_app.c` (актуальная ревизия: ручной ответ и drop звонка
+кнопкой).
 Состояния: `WorkState_t` — `Idle → Ring → Talk → Open`;
 `Dropped` в коде никогда не используется.
 
@@ -21,10 +22,14 @@
   повторный звонок во время `Talk`/`Open` его не перезапускает.
   При `ModeOpen == Never` сценарий останавливается на этапе `Ring`:
   дверь автоматически не открывается.
-- Кнопка P2_0 во время звонка сейчас **ничего не делает** (открытие двери при
-  `Never` и прерывание звонка — TODO в коде `zclApp_BtnClicks`); единственное
-  действие кнопки, доступное во время звонка, — factory reset/join по долгому
-  удержанию (`zclFactoryResetter_HandleKeys`).
+- Кнопка P2_0 во время звонка: **клик** при `State == Ring` — ручной ответ с
+  открытием двери (**в любом режиме, включая `Never`**): `zclApp_ManualAnswer`;
+  **удержание >2 с** при `State != Idle` — drop звонка: `zclApp_RingDrop`
+  (при `Ring` проходит этап `Talk` и завершается через `TimeTalk` сек —
+  сценарий как в режиме `Drop`; при `Talk`/`Open` — завершение сразу).
+  Factory reset/join по долгому удержанию (`zclFactoryResetter_HandleKeys`)
+  остаётся доступным в любой момент. Двойной клик и клик в `Talk`/`Open`
+  состояний не меняют.
 
 ---
 
@@ -48,6 +53,14 @@ stateDiagram-v2
     }
 
     Ring --> Idle: APP_BELL_STOP_EVT (TimeBell истёк)<br/>zclApp_RingEnd<br/>сброс пинов, SendOnOff_CmdOff
+
+    Ring --> Talk: клик кнопки P2_0 (ручной ответ)<br/>zclApp_ManualAnswer<br/>ANSWER_PIN = 1<br/>APP_OPEN_DOOR_EVT через 300 мс<br/>(работает в любом режиме, вкл. Never)
+
+    Talk --> Open: APP_OPEN_DOOR_EVT<br/>zclApp_OpenDoor<br/>ANSWER_PIN = 0<br/>APP_RING_END_EVT = TimeOpen сек<br/>(дверь открыта вручную)
+
+    Open --> Idle: APP_RING_END_EVT<br/>(TimeOpen истёк)<br/>zclApp_RingEnd<br/>(ModeOpen не сбрасывается)
+
+    Ring --> Idle: удержание кнопки P2_0 (>2 с)<br/>zclApp_RingDrop:<br/>Ring → Talk (ответ, ANSWER_PIN = 1)<br/>APP_RING_END_EVT через TimeTalk<br/>затем zclApp_RingEnd
 ```
 
 **Таблица переходов:**
@@ -57,11 +70,13 @@ stateDiagram-v2
 | 1 | Звонок P0_0 (PRESS), `State == Idle`, `ModeOpen == Never` | Idle → Ring | `zclApp_BellStarted`: `APP_TALK_START_EVT` не ставится, отправляется `SendOnOff_CmdOn`, `State = Ring` + отчёт; ставится `APP_BELL_STOP_EVT` на `TimeBell` сек |
 | 2 | `APP_BELL_STOP_EVT` (TimeBell) | Ring → Idle | `zclApp_RingEnd`; сброс пинов, `SendOnOff_CmdOff` |
 | 3 | RELEASE линии P0_0 | Ring → Idle | `State = Idle` + отчёт ("Bell stop") |
-| 4 | Клик/long press кнопки P2_0 во время звонка | без перехода | в текущем коде — TODO (открытие двери текущим звонком; осознанно не реализовано: `ANSWER_PIN = 1` работает только в фазе `Talk`) |
+| 4 | Клик кнопки P2_0, `State == Ring` | Ring → Talk → Open → Idle | `zclApp_ManualAnswer`: ответ на линию (`ANSWER_PIN = 1`), через 300 мс (`MANUAL_OPEN_DELAY`) дверь открывается (`ANSWER_PIN = 0`) — ручной ответ работает **в любом режиме, включая `Never`**; завершение штатное: `APP_RING_END_EVT` (`TimeOpen`) → `zclApp_RingEnd` |
+| 5 | Удержание кнопки P2_0 (>2 с), `State != Idle` | Ring → Talk → Idle | `zclApp_RingDrop`: этап `Talk` (ответ, `ANSWER_PIN = 1`), затем через `TimeTalk` сек `zclApp_RingEnd` — сценарий как в режиме `Drop`, дверь не открывается; при `Once` — `ModeOpen → Never` |
 
 > **Примечание:** раньше (до правок) при `Never` звонок вообще не обрабатывался;
 > теперь этап `Ring` выполняется в любом режиме, а `Never` отличается тем,
-> что не запускает фазу `Talk/Open`.
+> что не запускает фазу `Talk/Open`. Ручной ответ по клику работает в любом
+> режиме, включая `Never`; drop по удержанию проходит через `Talk` как в режиме `Drop`.
 
 ---
 
@@ -107,6 +122,8 @@ stateDiagram-v2
 | 3 | `APP_OPEN_DOOR_EVT` | Talk → Open | `ANSWER_PIN = 0`; таймер `APP_RING_END_EVT` на `TimeOpen` сек |
 | 4 | `APP_RING_END_EVT` | Open → Idle | `zclApp_RingEnd`; сброс пинов, `SendOnOff_CmdOff`; `Once → Never` |
 | 5 | RELEASE линии P0_0 | Ring/Talk/Open → Idle | `State = Idle` + отчёт; таймеры и пины не сбрасываются |
+| 6 | Клик кнопки P2_0, `State == Ring` | Ring → Talk → Open → Idle | `zclApp_ManualAnswer` — ручной ответ: ответ на линию и открытие двери через 300 мс; работает в любом режиме |
+| 7 | Удержание кнопки P2_0 (>2 с), `State != Idle` | Ring → Talk → Idle | `zclApp_RingDrop`: этап `Talk`, затем через `TimeTalk` сек `zclApp_RingEnd` (как в режиме `Drop`); при `Once` — `ModeOpen → Never` |
 
 ---
 
@@ -137,6 +154,8 @@ stateDiagram-v2
 | 3 | `APP_OPEN_DOOR_EVT` | Talk → Open | `ANSWER_PIN = 0`; таймер `TimeOpen` сек |
 | 4 | `APP_RING_END_EVT` | Open → Idle | `zclApp_RingEnd`; `ModeOpen` **не** сбрасывается |
 | 5 | RELEASE линии P0_0 | Ring/Talk/Open → Idle | `State = Idle` + отчёт |
+| 6 | Клик кнопки P2_0, `State == Ring` | Ring → Talk → Open → Idle | `zclApp_ManualAnswer` — ручной ответ: ответ на линию и открытие двери через 300 мс |
+| 7 | Удержание кнопки P2_0 (>2 с), `State != Idle` | Ring → Talk → Idle | `zclApp_RingDrop`: этап `Talk`, затем через `TimeTalk` сек `zclApp_RingEnd` (как в режиме `Drop`); `ModeOpen` не сбрасывается (не `Once`) |
 
 ---
 
@@ -170,25 +189,38 @@ stateDiagram-v2
 | 2 | `APP_TALK_START_EVT` | Ring → Talk | `zclApp_TalkStart`; таймер `APP_RING_END_EVT` на `TimeTalk` сек |
 | 3 | `APP_RING_END_EVT` | Talk → Idle | `zclApp_RingEnd` (дверь не открывается, `ModeOpen` не сбрасывается) |
 | 4 | RELEASE линии P0_0 | Ring/Talk/Open → Idle | `State = Idle` + отчёт |
+| 5 | Клик кнопки P2_0, `State == Ring` | Ring → Talk → Open → Idle | `zclApp_ManualAnswer` — ручной ответ: **открывает дверь** через 300 мс, несмотря на режим `Drop` (автоматически дверь не открывается, а по клику — открывается) |
+| 6 | Удержание кнопки P2_0 (>2 с), `State != Idle` | Ring → Talk → Idle | `zclApp_RingDrop`: сценарий Ring → Talk → RingEnd как в режиме `Drop` (дверь не открывается); `ModeOpen` не сбрасывается |
 
 ---
 
 ## Управление кнопкой P2_0
 
-Кнопка влияет только на режимы и только когда нет входящего звонка.
-Полная логика кнопки (клики, двойной клик, удержание, factory reset) —
+Кнопка влияет на режимы, когда нет входящего звонка, и на текущий звонок —
+когда звонок идёт. Полная логика кнопки (клики, двойной клик, удержание,
+factory reset) —
 в [zcl_app.md](zcl_app.md#5-логика-кнопки-zclapp_btnclicks-zclapp_handlekeys).
 
 ```mermaid
 stateDiagram-v2
     [*] --> Idle
 
-    Idle --> Idle: короткий клик<br/>(смена ModeOpen:<br/>Never>Once>Always>Drop>Never)<br/>двойной клик<br/>(смена ModeSound)<br/>long press<br/>(сброс: Never + Sound On)
+    Idle --> Idle: короткий клик<br/>(смена ModeOpen:<br/>Never>Once>Always>Drop>Never)<br/>двойной клик<br/>(смена ModeSound)<br/>long press >2 с<br/>(сброс: Never + Sound On)
 
-    note right of Idle
-        Все клики игнорируются.
-        Открытие двери при Never и
-        прерывание звонка — TODO.
+    Idle --> Ring: звонок P0_0
+
+    Ring --> Ring: короткий клик<br/>(ручной ответ —<br/>открытие двери через 300 мс)<br/>long press >2 с<br/>(drop: Talk → RingEnd)
+
+    note right of Ring
+        Клик при State == Ring:
+        ручной ответ — в любом режиме,
+        вкл. Never.
+        Long press >2 с при State != Idle:
+        drop звонка — проходит Talk
+        и RingEnd как в режиме Drop.
+        Двойной клик — без действия.
+        Factory reset/join по долгому
+        удержанию — в любой момент.
     end note
 ```
 
@@ -208,7 +240,17 @@ stateDiagram-v2
   `zclApp_BellStarted` не ставится `APP_TALK_START_EVT`: этап `Ring`
   выполняется в любом режиме (состояние `Ring`, `SendOnOff_CmdOn`), но при
   `Never` фаза `Talk/Open` не запускается — дверь автоматически не
-  открывается. Открытие двери текущим звонком по клику кнопки — осознанно
-  оставленный TODO (`zclApp_BtnClicks`).
+  открывается. Ручной ответ по клику (`zclApp_ManualAnswer`) работает в любом
+  режиме, включая `Never`.
+- **Клик кнопки во время звонка (`State == Ring`)** — ручной ответ:
+  `zclApp_ManualAnswer` отвечает на линию (`ANSWER_PIN = 1`) и через
+  `MANUAL_OPEN_DELAY` (300 мс, `zcl_app.c`) открывает дверь (`ANSWER_PIN = 0`)
+  в любом режиме; таймеры `APP_TALK_START_EVT`/`APP_BELL_STOP_EVT`
+  отменяются; сценарий завершается штатно `APP_OPEN_DOOR_EVT → APP_RING_END_EVT`.
+- **Drop звонка по удержанию (>2 с при `State != Idle`)**: `zclApp_RingDrop`
+  останавливает все таймеры сценария. При `State == Ring` проходит этап `Talk`
+  (ответ на линию) и завершает звонок через `TimeTalk` сек — сценарий
+  Ring → Talk → RingEnd как в режиме `Drop`, дверь не открывается;
+  при `State == Talk/Open` — завершение сразу через `zclApp_RingEnd()`.
 - Значения таймеров по умолчанию (`zcl_app_data.c`): `TimeRing=3`, `TimeTalk=2`,
   `TimeOpen=2`, `TimeBell=2` (сек), `TimeReport=30` (мин).
