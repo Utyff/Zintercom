@@ -68,7 +68,9 @@ shared components 8.3) (`IarBuild.exe CC2530DB/GenericApp.ewp
    только в `Idle`/`Ring`, отменяется в `Talk`) →
    `zclApp_RingEnd()`; звонок обрабатывает `zclApp_BellStarted`
    (режим `Never` — только этап `Ring`, без открытия двери);
-3. Кнопка `P2_0`: короткий клик — смена `ModeOpen`; двойной клик — переключение
+3. Кнопка `P2_0`: короткий клик — смена `ModeOpen`; в battery-режиме первый
+   клик после сна только показывает текущий режим через LED, не меняя его
+   (см. [sleep_work_modes.md](sleep_work_modes.md)); двойной клик — переключение
    `ModeSound`; удержание >2 с — сброс режимов (`ModeOpen = Never`, Sound On);
    удержание >1 с **только вне сети Zigbee** — factory reset + join
    (`FACTORY_RESET_HOLD_TIME_FAST`); удержание >10 с **только в сети Zigbee** —

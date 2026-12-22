@@ -51,6 +51,12 @@ static byte zclApp_TaskID;
 static byte showMode = false;
 static byte showSound = false;
 
+#if defined(ZIC_BATTERY_MODE)
+// set when the device goes to sleep (APP_GOTO_SLEEP_EVT in Idle),
+// cleared by the first short click that only shows the current mode
+static bool asleep = false;
+#endif
+
 /*********************************************************************
  * GLOBAL FUNCTIONS
  */
@@ -260,6 +266,7 @@ uint16 zclApp_event_loop(uint8 task_id, uint16 events) {
     if (events & APP_GOTO_SLEEP_EVT) {
         if (zclApp_State.State == Idle) {
             HalLedSet(HAL_LED_ALL, HAL_LED_MODE_OFF);
+            asleep = true; // mark device as asleep for track wakeup by button
             osal_pwrmgr_task_state(zclApp_TaskID, PWRMGR_CONSERVE);
         } else {
             osal_start_timerEx(zclApp_TaskID, APP_GOTO_SLEEP_EVT, KEEP_WORK_TIME);
@@ -287,6 +294,9 @@ static void zclApp_HandleKeys(byte portAndAction, byte keyCode) {
 #endif
 
     if (portAndAction & KEY_INCOME_PORT && keyCode & KEY_INCOME_PIN) { // Income ring pin P0_0
+#if defined(ZIC_BATTERY_MODE)
+        asleep = false; // reset flag for "first click in sleep"
+#endif
         if (portAndAction & HAL_KEY_PRESS) {
             zclApp_BellStarted();
         } else {
@@ -324,6 +334,8 @@ static void zclApp_HandleKeys(byte portAndAction, byte keyCode) {
  * Button click logic.
  * 1 click: In Idle state - change mode: Never>Once>Always>Drop
  *          In Ring state - manual answer: open door by the current call
+ *          Battery mode: the first short click after wake-up from sleep
+ *          only shows the current mode (LED) and does not change it
  * Double click: In Idle state - change sound mode
  * Long click: In Idle state - reset mode to Never & Sound On
  *             Other state - drop ring
@@ -336,13 +348,23 @@ static void zclApp_BtnClicks(byte count) {
     switch (count) {
     case 1:
         if (zclApp_State.State == Idle) {
-            // if we don't have income ring - change mode
-            if (zclApp_Config.ModeOpen < Drop) {
-                zclApp_Config.ModeOpen++;
-            } else {
-                zclApp_Config.ModeOpen = Never;
+#if defined(ZIC_BATTERY_MODE)
+            // first short click after wake-up from sleep - don't change mode,
+            // only show the current mode via LED
+            if (asleep) {
+                asleep = false;
+                LREP("Wake-up click. Show mode %d, no change\r\n", zclApp_Config.ModeOpen);
+            } else
+#endif
+            {
+                // if we don't have income ring - change mode
+                if (zclApp_Config.ModeOpen < Drop) {
+                    zclApp_Config.ModeOpen++;
+                } else {
+                    zclApp_Config.ModeOpen = Never;
+                }
+                zclApp_OneReport();
             }
-            zclApp_OneReport();
         } else if (zclApp_State.State == Ring) {
             // manual answer: open the door by the current ring call
             zclApp_ManualAnswer();
