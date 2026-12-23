@@ -24,7 +24,7 @@
 /*********************************************************************
  * MACROS
  */
-
+#define STATE_NOT_SET 255
 /*********************************************************************
  * CONSTANTS
  */
@@ -37,6 +37,7 @@
  * GLOBAL VARIABLES
  */
 static byte zclApp_TaskID;
+static byte btnProcessState = STATE_NOT_SET; // zclApp_State.State when button pressed
 
 #if defined(ZIC_BATTERY_MODE)
 // Timeout before go to sleep.
@@ -308,6 +309,10 @@ static void zclApp_HandleKeys(byte portAndAction, byte keyCode) {
     if (portAndAction & KEY1_PORT && keyCode & KEY1_PIN) { // Button pin P2_0
         zclFactoryResetter_HandleKeys(portAndAction, keyCode);
         if (portAndAction & HAL_KEY_PRESS) {
+            if (btnProcessState == STATE_NOT_SET) {
+                // remember the state for process button hold
+                btnProcessState = zclApp_State.State;
+            }
             LREP("%ld Key pressed. Clicks - %d\r\n", osal_getClock(), zclApp_State.clicks);
             if (zclApp_State.clicks < 2) {
                 zclApp_State.clicks++;
@@ -385,14 +390,14 @@ static void zclApp_BtnClicks(byte count) {
         break;
     case 255:
         LREP("Btn hold. State %d\r\n", zclApp_State.State);
-        if (zclApp_State.State == Idle) {
+        if (btnProcessState == Idle && zclApp_State.State == Idle) {
             // if we don't have income ring - reset mode
             zclApp_Config.ModeOpen = Never;
             zclApp_Config.ModeSound = SOUND_ENABLED;
             HANDSET_PIN = 0;
-            CATCH_PIN = 1;
+            CATCH_PIN = 0;
             zclApp_OneReport();
-        } else {
+        } else if (btnProcessState == Ring && zclApp_State.State == Ring) {
             // if we have income ring - drop the current call
             zclApp_RingDrop();
         }
@@ -402,6 +407,7 @@ static void zclApp_BtnClicks(byte count) {
     default:
         break;
     }
+    btnProcessState = STATE_NOT_SET;
 }
 
 /**
