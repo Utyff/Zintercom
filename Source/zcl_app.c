@@ -25,6 +25,7 @@
  * MACROS
  */
 #define STATE_NOT_SET 255
+#define MODE_NOT_SET 255
 /*********************************************************************
  * CONSTANTS
  */
@@ -37,7 +38,8 @@
  * GLOBAL VARIABLES
  */
 static byte zclApp_TaskID;
-static byte btnProcessState = STATE_NOT_SET; // zclApp_State.State when button pressed
+static byte btnProcessState; // zclApp_State.State when button pressed
+static byte bellStartMode; // zclApp_Config.ModeOpen when bell start
 
 #if defined(ZIC_BATTERY_MODE)
 // Timeout before go to sleep.
@@ -82,6 +84,7 @@ static void zclApp_ConfigInit(bool restart);
 
 static void zclApp_BtnClicks(byte count);
 static void zclApp_BellStarted(void);
+static bool zclApp_CheckModeChangeDuringBell(void);
 static void zclApp_DoTalk(void);
 static void zclApp_ManualAnswer(void);
 static void zclApp_TalkStart(void);
@@ -116,6 +119,9 @@ static zclGeneral_AppCallbacks_t zclApp_CmdCallbacks = {
  * @param task_id - OSAL task id of this application
  */
 void zclApp_Init(byte task_id) {
+    btnProcessState = STATE_NOT_SET;
+    bellStartMode = MODE_NOT_SET;
+
     zclApp_RestoreAttributesFromNV();
 
     zclApp_TaskID = task_id;
@@ -358,7 +364,7 @@ static void zclApp_BtnClicks(byte count) {
             // only show the current mode via LED
             if (asleep) {
                 asleep = false;
-                LREP("Wake-up click. Show mode %d, no change\r\n", zclApp_Config.ModeOpen);
+                LREP("Wake-up click. Mode %d\r\n", zclApp_Config.ModeOpen);
             } else
 #endif
             {
@@ -415,12 +421,16 @@ static void zclApp_BtnClicks(byte count) {
  * Start timer for start talk phase.
  * All modes run the Ring stage: state = Ring + binding OnOff On command.
  * Never mode stops here - no Talk phase, no door opening.
+ * On the first bell remembers ModeOpen into bellStartMode.
+ * If the mode was changed from Never to Once/Always via Zigbee
+ * during the call (state Ring) - opens the door as on a short click.
  */
 static void zclApp_BellStarted(void) {
     LREPMaster((uint8 *)"Bell start\r\n");
 
     if (zclApp_State.State == Idle) {
-        // new ring start
+        // new ring start - remember the mode at the bell start
+        bellStartMode = zclApp_Config.ModeOpen;
         // start delay before - talk > open|drop
         // (Never mode has no Talk phase - no door opening)
         if (zclApp_Config.ModeOpen != Never) {
@@ -435,11 +445,37 @@ static void zclApp_BellStarted(void) {
         zclApp_State.State = Ring;
         zclApp_OneReport();
     }
+    // check mode change via Zigbee during the call (only in Ring state)
+    zclApp_CheckModeChangeDuringBell();
+    // Blink RED LED
+    osal_start_timerEx(zclApp_TaskID, APP_WORK_LED_EVT, 50); // change LEDs
+
     if (zclApp_State.State == Idle || zclApp_State.State == Ring) {
         // Every incoming call retains the status Ring.
         osal_stop_timerEx(zclApp_TaskID, APP_BELL_STOP_EVT);
         osal_start_timerEx(zclApp_TaskID, APP_BELL_STOP_EVT, zclApp_Config.TimeBell * 1000);
     }
+}
+
+/**
+ * Check ModeOpen change during the call via Zigbee.
+ * The door is opened only if:
+ * - the call started in Never mode (bellStartMode == Never);
+ * - ModeOpen was changed to Once or Always;
+ * - the current state is Ring (changes in Talk/Open are ignored,
+ *   the current Ring cycle is not changed).
+ * The door is opened as on a short button click - zclApp_ManualAnswer().
+ * @return true if the door was opened (the Ring scenario continues
+ *         via ManualAnswer)
+ */
+static bool zclApp_CheckModeChangeDuringBell(void) {
+    if (zclApp_State.State == Ring && bellStartMode == Never &&
+        (zclApp_Config.ModeOpen == Once || zclApp_Config.ModeOpen == Always)) {
+        LREPMaster((uint8 *)"Mode changed Never>Once/Always - open door\r\n");
+        zclApp_ManualAnswer();
+        return true;
+    }
+    return false;
 }
 
 /**
@@ -527,6 +563,12 @@ static void zclApp_OpenDoor(void) {
  * Send Zigbee report. Run event for update LED.
  */
 static void zclApp_RingEnd(void) {
+    // mode changed from Never during the call (state Ring) -
+    // open the door; the scenario continues via ManualAnswer
+    if (zclApp_CheckModeChangeDuringBell()) {
+        return;
+    }
+
     CATCH_PIN = !zclApp_Config.ModeSound;
     HANDSET_PIN = !zclApp_Config.ModeSound;
     ANSWER_PIN = 0;
@@ -540,6 +582,8 @@ static void zclApp_RingEnd(void) {
     if (zclApp_Config.ModeOpen == Once) {
         zclApp_Config.ModeOpen = Never;
     }
+    // end of the call - reset the mode remembered at the bell start
+    bellStartMode = MODE_NOT_SET;
     zclApp_State.State = Idle;
     zclApp_OneReport();
     osal_start_timerEx(zclApp_TaskID, APP_WORK_LED_EVT, 50); // change LEDs
@@ -582,6 +626,7 @@ static void zclApp_RingDrop(void) {
  * BLUE - sound is off.
  */
 static void zclApp_WorkWithLEDs(void) {
+    LREPMaster((uint8 *)"LED\r\n");
 
     // old version led
     if (showSound & showMode) {
@@ -616,7 +661,8 @@ static void zclApp_WorkWithLEDs(void) {
         HalLedSet(RED_LED, HAL_LED_MODE_OFF);
     }
     if (zclApp_State.State != Idle) {
-        HalLedSet(RED_LED, HAL_LED_MODE_BLINK);
+        // HalLedSet(RED_LED, HAL_LED_MODE_BLINK);
+        HalLedBlink(RED_LED, 2, 50, 500);
     }
     if (zclApp_Config.ModeSound != SOUND_DISABLED) {
         HalLedSet(BLUE_LED, HAL_LED_MODE_OFF);
@@ -701,6 +747,10 @@ static void zclApp_ConfigInit(bool restart) {
         CATCH_PIN = !zclApp_Config.ModeSound;
         ANSWER_PIN = 0;
     }
+
+    // attributes may have been changed via Zigbee during the call -
+    // if ModeOpen was changed from Never to Once/Always, open the door
+    zclApp_CheckModeChangeDuringBell();
 }
 
 /**

@@ -22,12 +22,12 @@ Zintercom — прошивка Zigbee-устройства (CC2530, Z-Stack 3.0.
 (покой, `Talk`, `Open`, Sound ON/OFF) описаны в [zcl_app.md](zcl_app.md#режим-звука-modesound);
 электрический протокол линии домофона — [intercom_protocol.md](intercom_protocol.md).
 
-Звонок обрабатывается в `zclApp_BellStarted`: при `ModeOpen != Never` ставится
-`APP_TALK_START_EVT` (`TimeRing`) → фаза `Talk/Open`; контрольный
+Звонок обрабатывается в `zclApp_BellStarted`: во всех режимах (в т.ч. `Never`)
+состояние переходит в `Ring` и отправляется привязанная команда
+`SendOnOff_CmdOn` (уведомление о звонке); при `ModeOpen != Never` дополнительно
+ставится `APP_TALK_START_EVT` (`TimeRing`) → фаза `Talk/Open`; контрольный
 `APP_BELL_STOP_EVT` (`TimeBell`) → `zclApp_RingEnd()` ставится при звонке
 только в состояниях `Idle`/`Ring` и отменяется при входе в `Talk`.
-Во всех режимах (в т.ч. `Never`) звонок переводит состояние в `Ring` и
-отправляет привязанную команду `SendOnOff_CmdOn` (уведомление о звонке).
 При `ModeOpen == Never` сценарий останавливается на этапе `Ring` — без фаз
 `Talk/Open`, дверь автоматически не открывается.
 
@@ -39,7 +39,7 @@ Zintercom — прошивка Zigbee-устройства (CC2530, Z-Stack 3.0.
 
 Целевые платы:
 - `HAL_BOARD_TARGET` — Рабочий вариант (4 LED: RGB + белый из V1.0).
-- `HAL_BOARD_CHDTECH_DEV` — Dev. board. Отличается дополнительно сконфигурированным UART для вывода лога;
+- `HAL_BOARD_CHDTECH_DEV` — Dev. board. Отличия: `ANSWER`/`HANDSET` назначены на `P1_2`/`P1_3`, на `P0_2`/`P0_3` назначен UART для вывода лога;
 
 Файлы производства/сборки — в папке `hardware/`:
 - `Schematic_Zintercom_rgb.png` — принципиальная схема устройства
@@ -67,16 +67,20 @@ shared components 8.3) (`IarBuild.exe CC2530DB/GenericApp.ewp
    `APP_RING_END_EVT`) + контрольным `APP_BELL_STOP_EVT` (`TimeBell`,
    только в `Idle`/`Ring`, отменяется в `Talk`) →
    `zclApp_RingEnd()`; звонок обрабатывает `zclApp_BellStarted`
-   (режим `Never` — только этап `Ring`, без открытия двери);
+   (режим `Never` — только этап `Ring`, без открытия двери; смена режима
+   `Never → Once/Always` через z2m во время звонка открывает дверь —
+   `zclApp_CheckModeChangeDuringBell`);
 3. Кнопка `P2_0`: короткий клик — смена `ModeOpen`; в battery-режиме первый
    клик после сна только показывает текущий режим через LED, не меняя его
    (см. [sleep_work_modes.md](sleep_work_modes.md)); двойной клик — переключение
-   `ModeSound`; удержание >2 с — сброс режимов (`ModeOpen = Never`, Sound On);
+   `ModeSound`; удержание >2 с — сброс режимов (`ModeOpen = Never`, Sound On;
+   только если состояние при нажатии и отпускании — `Idle`, `btnProcessState`);
    удержание >1 с **только вне сети Zigbee** — factory reset + join
    (`FACTORY_RESET_HOLD_TIME_FAST`); удержание >10 с **только в сети Zigbee** —
    выход из сети + join (`FACTORY_RESET_HOLD_TIME_LONG`). Во время звонка
    (`State != Idle`): клик при этапе `Ring` — ручной ответ с открытием двери
-   (в любом режиме, включая `Never`), удержание >2 с — drop звонка;
+   (в любом режиме, включая `Never`), удержание >2 с — drop звонка
+   (только если состояние при нажатии и отпускании — `Ring`);
    двойной клик — без действий.
    Полная логика кнопки — в [zcl_app.md](zcl_app.md#5-логика-кнопки-zclapp_btnclicks-zclapp_handlekeys).
 4. Обработчик внутренних сообщений — `zclApp_event_loop()`; все внутренние события

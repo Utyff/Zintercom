@@ -2,8 +2,7 @@
 
 Устройство выводит отладочный лог в UART (`LREP` / `LREPMaster` из
 `zstack-lib/Debug.c`, конфигурация — `Source/preinclude.h`).
-Лог используется для разбора инцидентов (файлы `*.log` в корне репозитория,
-например `2.log`, `open.log` — примеры с реального устройства).
+Лог используется для разбора инцидентов.
 
 ## Общие правила чтения
 
@@ -77,26 +76,42 @@
   может быть и у других сообщений (например, у `0xFD` — `AF_DATA_CONFIRM_CMD`).
 - Пары `portNum`/`pinNum` и `Key pressed`/`Key released` — сырые события
   кнопки и входного пина звонка (см. `zclApp_HandleKeys`).
+- `Stop report event timer`, `Start report interval N sec` — перезапуск
+  периодического отчёта атрибутов (`zclApp_SaveAttributesToNV`).
 
-## Пример разбора (фрагмент `open.log`)
+## Пример разбора (фрагмент `5.log`)
+
+Звонок в режиме `Never`; во время звонка режим сменили на `Once` через z2m —
+дверь открылась как при ручном ответе:
 
 ```
-portNum=0x4 pinNum=0x1 isPressed=1        ; нажатие кнопки (P2_0)
-48 events 0x8000 0                        ; системное сообщение, состояние Idle
-Click. Mode 2, state 0                   ; один клик: ModeOpen=2 (Always), Idle
-portNum=0x1 pinNum=0x1 isPressed=1        ; начало звонка (P0_0)
-62 events 0x8000 1                        ; состояние Ring
-Bell start                                ; zclApp_BellStarted()
-portNum=0x1 pinNum=0x1 isPressed=0        ; линия оборвалась (hang-up)
-63 events 0x8000 0                        ; состояние Idle
-Bell stop                                 ; zclApp_HandleKeys: RELEASE → Idle
-64 events 0x4 0                           ; APP_BELL_STOP_EVT → zclApp_RingEnd()
+portNum=0x1 pinNum=0x1 isPressed=1        ; звонок (P0_0), передний фронт
+2318 events 0x8000 0                      ; системное сообщение, состояние Idle
+MSGpkt->hdr.event 0xC0 clusterId=0x4      ; KEY_CHANGE (clusterId — мусор)
+Bell start                                ; zclApp_BellStarted(): State → Ring
+Battery voltageZCL=33 prc=200 voltage=3341 ; ADC-замер батареи (bettery.c)
+2318 events 0x8000 1                      ; состояние Ring
+portNum=0x1 pinNum=0x1 isPressed=0        ; линия отпущена (hang-up)
+2318 events 0x8000 1                      ; состояние Ring (RELEASE состояние не меняет)
+Income ring release                       ; zclApp_HandleKeys: RELEASE → только лог
+MSGpkt->hdr.event 0x34 clusterId=0x0      ; входящий ZCL-запрос (write атрибута)
+AUTH CB called                            ; zclApp_ReadWriteAuthCB → автосохранение в NV
+2320 events 0x2 1                         ; APP_SAVE_ATTRS_EVT → сохранение в NV
+2320 Saving attributes to NV write=0
+Mode changed Never>Once/Always during bell - open door ; zclApp_CheckModeChangeDuringBell()
+Manual answer                             ; zclApp_ManualAnswer() → DoTalk, ANSWER_PIN = 1
+2321 events 0x8040 2                      ; состояние Talk
+2321 events 0x40 2                        ; APP_WORK_LED_EVT → обновление LED
+2321 events 0x10 2                        ; APP_OPEN_DOOR_EVT → zclApp_OpenDoor
+2321 events 0x8000 3                      ; состояние Open
+2323 events 0x20 3                        ; APP_RING_END_EVT → zclApp_RingEnd()
+2323 events 0x8040 0                      ; состояние Idle
 ```
 
 Если в логе после `Bell start` нет строк `events 0x8` (`APP_TALK_START_EVT`)
-и состояний `2`/`3`, фаза разговора не запускалась — дверь не открылась
-(см. разбор в `open.log`: обрыв линии короче `TimeRing` и отмена
-`APP_TALK_START_EVT` в `zclApp_RingEnd`).
+и состояний `2`/`3`, фаза разговора не запускалась — дверь автоматически не
+открылась (режим `Never`, обрыв линии короче `TimeRing` — сценарий завершается
+по `APP_BELL_STOP_EVT`, состояние возвращается в `Idle` без `Talk`/`Open`).
 
 ## Служебные строки
 
@@ -111,3 +126,10 @@ Bell stop                                 ; zclApp_HandleKeys: RELEASE → Idle
   (`zstack-lib/factory_reset.c`).
 - `Battery voltageZCL=34 prc=200 voltage=3358` — напряжение батареи
   (`zstack-lib/bettery.c`; внимание: имя файла с опечаткой).
+- `Bell start`, `Income ring release`, `Manual answer`, `Ring drop`,
+  `LED`, `AUTH CB called`, `BasicResetCB` — сообщения `zcl_app.c`
+  (`LREPMaster` — без таймстемпа);
+- `Click. Mode N, state N`, `Btn dbl. State N. SndMode N`, `Btn hold. State N`,
+  `Wake-up click. Mode N` — логика кнопки (`zclApp_BtnClicks`);
+- `Mode changed Never>Once/Always - open door` — смена режима во время звонка
+  через z2m, открыта дверь (`zclApp_CheckModeChangeDuringBell`).

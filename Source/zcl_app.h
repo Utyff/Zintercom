@@ -98,7 +98,6 @@ typedef struct {
 
 typedef struct {
     WorkState_t State;
-    uint32 pressTime;
     byte clicks;
 } device_state_t;
 
