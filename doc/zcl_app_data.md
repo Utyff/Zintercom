@@ -15,11 +15,15 @@ z2m-конвертер `converters/DIYRuZ_Zintercom.js` должен быть с
 | Device version | 2 (`APP_DEVICE_VERSION`) |
 | Flags | 0 (`APP_FLAGS`) |
 | Входящие кластеры (in) | `Basic` |
-| Исходящие кластеры (out) | `ZCL_INTERCOM (0x0101)`, `GEN_ON_OFF (0x0000)` |
+| Исходящие кластеры (out) | `ZCL_INTERCOM (0x0101)` |
 
-Исходящий On/Off используется для отправки команд `On`/`Off` при звонке
-(`zclGeneral_SendOnOff_CmdOn/Off` в `zcl_app.c`) — z2m видит устройство
-«зазвонившим» по On/Off-кластеру и по attribute-report кластера `0x0101`.
+Команды `On`/`Off` при звонке (`zclGeneral_SendOnOff_CmdOn/Off` в `zcl_app.c`)
+отправляются по кластеру On/Off (0x0000) через таблицу bindings; кластер
+On/Off **намеренно не включён в simple descriptor**: если он там есть, BDB
+(Finding & Binding) считает endpoint инициатором и периодически широковещательно
+рассылает Identify Query, что z2m логирует как `No converter available ...`
+(`identifyQuery`). Команда `zcl_SendCommand` адресует кадры по кластеру
+независимо от списка в дескрипторе, поэтому отправка звонка не затрагивается.
 
 ## 2. Значения по умолчанию (`application_config_t zclApp_Config`)
 
@@ -47,8 +51,7 @@ z2m-конвертер `converters/DIYRuZ_Zintercom.js` должен быть с
 
 | Поле | Тип | Значения |
 |---|---|---|
-| `State` | enum8 | `Idle(0)`, `Ring(1)`, `Talk(2)`, `Open(3)`, `Droped(4)` |
-| `pressTime` | uint32 | время нажатия кнопки (для дедбаунса) |
+| `State` | enum8 | `Idle(0)`, `Ring(1)`, `Talk(2)`, `Open(3)`, `Dropped(4)` (`Dropped` никогда не используется как состояние) |
 | `clicks` | uint8 | счётчик кликов кнопки |
 
 ## 4. Таблица атрибутов (`zclApp_AttrsFirstEP`)
@@ -108,10 +111,17 @@ z2m-конвертер `converters/DIYRuZ_Zintercom.js` должен быть с
 ## 5. Связь с z2m-конвертером
 
 `converters/DIYRuZ_Zintercom.js` (`zigbeeModel: DIY_Zintercom`, model
-`DIY_Zintercom`) мапит атрибуты `0x0050–0x0057` в exposes `state`, `mode`,
-`sound`, `time_ring`, `time_talk`, `time_open`, `time_bell`, `time_report`
-(кластер `closuresDoorLock` в exposes, фактический — `0x0101`). Изменение
-таблицы атрибутов здесь всегда должно сопровождаться правкой конвертера.
+`DIYRuZ_Zintercom`, external converter для z2m v1.35+, коммит `0711454`) мапит
+атрибуты `0x0050–0x0057` в exposes `state`, `mode`, `sound`, `time_ring`,
+`time_talk`, `time_open`, `time_bell`, `time_report`. Кластер `ZCL_INTERCOM`
+(0x0101) в z2m отображается как `closuresDoorLock` (в exposes/командах используется
+имя `closuresDoorLock`, фактический ID кластера — 0x0101; в логах z2m видно
+`attributeReport` с атрибутами 0x50–0x57). Изменение таблицы атрибутов здесь
+всегда должно сопровождаться правкой конвертера.
+
+Конвертер настраивает binding на координатор (`closuresDoorLock`, `genPowerCfg`),
+reporting батареи (min 0 / max 3600 / change 0) и reporting атрибута `STATE`
+(0x0050) — фактический репорт отправляет `zclApp_OneReport` (bdb reporting).
 
 ## 6. Сброс значений
 

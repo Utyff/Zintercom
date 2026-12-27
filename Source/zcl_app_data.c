@@ -73,7 +73,6 @@ application_config_t zclApp_Config = {
 
 device_state_t zclApp_State = {
     .State = Idle,
-    .pressTime = 0,
 };
 
 /*********************************************************************
@@ -120,7 +119,12 @@ const cId_t zclApp_InClusterList[] = {ZCL_CLUSTER_ID_GEN_BASIC};
 
 #define APP_MAX_INCLUSTERS (sizeof(zclApp_InClusterList) / sizeof(zclApp_InClusterList[0]))
 
-const cId_t zclApp_OutClusterList[] = {ZCL_INTERCOM, GEN_ON_OFF};
+// GEN_ON_OFF убран из списка: он попадает в bdb_ZclType1Clusters, из-за чего
+// BDB считал endpoint инициатором Finding & Binding и periodically слал
+// Identify Query (z2m: "No converter available ... identifyQuery").
+// Отправка On/Off (звонок) от дескриптора не зависит - zcl_SendCommand
+// использует только clusterID, адрес резолвится по таблице bindings.
+const cId_t zclApp_OutClusterList[] = {ZCL_INTERCOM};
 
 #define APP_MAX_OUT_CLUSTERS (sizeof(zclApp_OutClusterList) / sizeof(zclApp_OutClusterList[0]))
 
