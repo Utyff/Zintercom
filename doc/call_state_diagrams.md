@@ -265,5 +265,5 @@ stateDiagram-v2
 - **Смена режима во время звонка через Zigbee**: `zclApp_CheckModeChangeDuringBell` —
   если звонок начался в `Never` и в состоянии `Ring` режим сменили на
   `Once`/`Always`, дверь открывается как при ручном ответе.
-- Значения таймеров по умолчанию (`zcl_app_data.c`): `TimeRing=3`, `TimeTalk=2`,
+- Значения таймеров по умолчанию (`zcl_app_data.c`): `TimeRing=3`, `TimeTalk=1`,
   `TimeOpen=2`, `TimeBell=2` (сек), `TimeReport=30` (мин).

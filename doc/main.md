@@ -112,6 +112,11 @@ zclApp → commissioning → factory resetter → battery`) и функцию `o
 - LED-индикация и уход в sleep (battery mode: таймер `APP_GOTO_SLEEP_EVT`,
   продление работы через `zclApp_KeepWork()` / `KEEP_WORK_TIME`,
   `PWRMGR_HOLD/PWRMGR_CONSERVE`, `ZMacSetTransmitPower(TX_PWR_PLUS_4)`);
+- Smart sleep (`zclApp_Config.Smart`, z2m `smart_sleep`): poll rate end device
+  6.5 с (`APP_SMART_SLEEP_EVT` 0x0800, `zclApp_ApplySmartSleep()`) — команды
+  приходят с небольшой задержкой; при `false` — deep sleep (poll rate 0,
+  выполнение после пробуждения); повторное применение после восстановления сети
+  (`ZDO_STATE_CHANGE` → `DEV_END_DEVICE`);
 - отчёты атрибутов и хранение конфига в NV (item 0x0402).
 
 **Подробное описание — в [zcl_app.md](zcl_app.md).
@@ -121,10 +126,12 @@ zclApp → commissioning → factory resetter → battery`) и функцию `o
 ### 3.3. `Source/zcl_app.h` — заголовочный спецификатор приложения
 
 Публичный интерфейс файла zcl_app.c: определения всех внутренних событий приложения
-(`APP_*_EVT`), NV ID (`NW_APP_CONFIG 0x0402`), макросы прав доступа атрибутов
+(`APP_*_EVT`, включая `APP_SMART_SLEEP_EVT 0x0800`), NV ID (`NW_APP_CONFIG 0x0402`),
+макросы прав доступа атрибутов
 (`R/RW/RR/RRW`), ID кастомного кластера `ZCL_INTERCOM 0x0101` и ID атрибутов
 (`ATTRID_STATE 0x0050`, `MODEOPEN 0x0051`, `MODESOUND 0x0052`, `TIMERING 0x0053`,
-`TIMETALK 0x0054`, `TIMEOPEN 0x0055`, `TIMEREPORT 0x0056`, `TIMEBELL 0x0057`),
+`TIMETALK 0x0054`, `TIMEOPEN 0x0055`, `TIMEREPORT 0x0056`, `TIMEBELL 0x0057`,
+`ATTRID_ComparisonPreviousData3 0x0216` — Smart sleep в кластере genPowerCfg),
 перечисления `WorkMode_t` (Never/Once/Always/Drop) и `WorkState_t`
 (Idle/Ring/Talk/Open/Dropped — `Dropped` не используется как состояние), структуры
 конфигурации `application_config_t` и состояния `device_state_t`, extern-объявления
@@ -145,8 +152,10 @@ endpoint 1), значения атрибутов Basic / Power Config / OnOff, �
 ### 3.5. `Source/version.c` / `version.h` — версия прошивки
 
 `version.c` — **генерируемый** файл: скрипт `ver.py` записывает в него дату сборки
-в виде ZCL-строк `zclApp_DateCode[]` (для атрибута `DATE_CODE`/`SW_BUILD_ID`) и
+в виде ZCL-строк `zclApp_DateCode[]` (для атрибута `DATE_CODE`) и
 `zclApp_DateCodeNT[]` (для лога `LREP("Build ...")`). Править руками нельзя.
+Атрибут `SW_BUILD_ID` (0x500A) использует не дату, а `zclApp_Version[]`
+(версия прошивки, `zcl_app_data.c`).
 
 ### 3.6. `Source/preinclude.h` — конфигурация предынкомпиляции
 

@@ -39,7 +39,7 @@
  */
 static byte zclApp_TaskID;
 static byte btnProcessState; // zclApp_State.State when button pressed
-static byte bellStartMode; // zclApp_Config.ModeOpen when bell start
+static byte bellStartMode;   // zclApp_Config.ModeOpen when bell start
 
 #if defined(ZIC_BATTERY_MODE)
 // Timeout before go to sleep.
@@ -78,6 +78,8 @@ static void zclApp_SaveAttributesToNV(void);
 static void zclApp_HandleKeys(byte portAndAction, byte keyCode);
 static void zclApp_ControlPinsInit(void);
 static ZStatus_t zclApp_ReadWriteAuthCB(afAddrType_t *srcAddr, zclAttrRec_t *pAttr, uint8 oper);
+
+static void zclApp_ApplySmartSleep(void);
 
 static void zclApp_OneReport(void);
 static void zclApp_ConfigInit(bool restart);
@@ -144,6 +146,9 @@ void zclApp_Init(byte task_id) {
 
     IO_IMODE_PORT_PIN(0, 0, IO_TRI);
 
+    // apply Smart sleep poll rate after restore from NV
+    zclApp_ApplySmartSleep();
+
 #if defined(ZIC_BATTERY_MODE)
     ZMacSetTransmitPower(TX_PWR_PLUS_4); // set 4dBm
     zclApp_KeepWork();
@@ -184,6 +189,26 @@ static void zclApp_KeepWork(void) {
 #endif
 
 /**
+ * Apply Smart sleep mode (zclApp_Config.Smart) to the end device poll rate.
+ * Smart sleep ON  - the device periodically polls the parent
+ *                    (SMART_SLEEP_POLL_RATE ms) and checks for pending
+ *                    messages; commands from z2m arrive with a small delay.
+ * Smart sleep OFF - poll rate 0 (deep sleep, see doc/sleep_work_modes.md):
+ *                    messages are buffered by the parent router and delivered
+ *                    on the next wake-up (button press / incoming ring).
+ */
+static void zclApp_ApplySmartSleep(void) {
+#if defined(ZIC_BATTERY_MODE)
+    if (zclApp_Config.Smart) {
+        NLME_SetPollRate(SMART_SLEEP_POLL_RATE);
+    } else {
+        NLME_SetPollRate(0);
+    }
+    LREP("Smart sleep %d, poll rate applied\r\n", zclApp_Config.Smart);
+#endif
+}
+
+/**
  * ZCL application OSAL event loop.
  * Handles system messages: KEY_CHANGE (keys) and ZCL_INCOMING_MSG.
  * Handles application events.
@@ -192,7 +217,7 @@ static void zclApp_KeepWork(void) {
  * @return unprocessed events bit-map
  */
 uint16 zclApp_event_loop(uint8 task_id, uint16 events) {
-    LREP("%ld events 0x%x %d\r\n", osal_getClock(), events, zclApp_State.State);
+    LREP("%ld events 0x%x %d %d\r\n", osal_getClock(), events, zclApp_State.State, zclApp_Config.Smart);
     if (events & SYS_EVENT_MSG) {
         afIncomingMSGPacket_t *MSGpkt;
         while ((MSGpkt = (afIncomingMSGPacket_t *)osal_msg_receive(zclApp_TaskID))) {
@@ -206,6 +231,18 @@ uint16 zclApp_event_loop(uint8 task_id, uint16 events) {
                 if (((zclIncomingMsg_t *)MSGpkt)->attrCmd) {
                     osal_mem_free(((zclIncomingMsg_t *)MSGpkt)->attrCmd);
                 }
+                break;
+
+            case ZDO_STATE_CHANGE:
+#if defined(ZIC_BATTERY_MODE)
+                // Network state changed (join / rejoin / parent lost-restored).
+                // (APP_COMMISSIONING_CLOCK_DOWN_POLING_RATE_EVT -> zclCommissioning_Sleep)
+                // will reset the poll rate to 0 10 s after connect, need to fix it
+                if ((devStates_t)MSGpkt->hdr.status == DEV_END_DEVICE) {
+                    zclApp_ApplySmartSleep();
+                    osal_start_timerEx(zclApp_TaskID, APP_SMART_SLEEP_EVT, 15000);
+                }
+#endif
                 break;
 
             default:
@@ -225,9 +262,17 @@ uint16 zclApp_event_loop(uint8 task_id, uint16 events) {
 
     if (events & APP_SAVE_ATTRS_EVT) {
         zclApp_SaveAttributesToNV();
+        zclApp_ApplySmartSleep();
         zclApp_ConfigInit(TIMER_RESTART);
         return events ^ APP_SAVE_ATTRS_EVT;
     }
+
+#if defined(ZIC_BATTERY_MODE)
+    if (events & APP_SMART_SLEEP_EVT) {
+        zclApp_ApplySmartSleep();
+        return events ^ APP_SMART_SLEEP_EVT;
+    }
+#endif
 
     if (events & APP_BELL_STOP_EVT) {
         zclApp_RingEnd();
@@ -469,8 +514,7 @@ static void zclApp_BellStarted(void) {
  *         via ManualAnswer)
  */
 static bool zclApp_CheckModeChangeDuringBell(void) {
-    if (zclApp_State.State == Ring && bellStartMode == Never &&
-        (zclApp_Config.ModeOpen == Once || zclApp_Config.ModeOpen == Always)) {
+    if (zclApp_State.State == Ring && bellStartMode == Never && (zclApp_Config.ModeOpen == Once || zclApp_Config.ModeOpen == Always)) {
         LREPMaster((uint8 *)"Mode changed Never>Once/Always - open door\r\n");
         zclApp_ManualAnswer();
         return true;
@@ -627,6 +671,9 @@ static void zclApp_RingDrop(void) {
  */
 static void zclApp_WorkWithLEDs(void) {
     LREPMaster((uint8 *)"LED\r\n");
+#if defined(ZIC_BATTERY_MODE)
+    zclApp_KeepWork(); // keep work after: key press, bell start, zigbee cmd
+#endif
 
     // old version led
     if (showSound & showMode) {

@@ -28,6 +28,13 @@ extern "C" {
 #define APP_BTN_DOUBLE_EVT 0x0200
 #if defined(ZIC_BATTERY_MODE)
 #define APP_GOTO_SLEEP_EVT 0x0400
+
+// One-shot re-apply of the Smart sleep poll rate after network recovery.
+// zstack-lib commissioning.c resets the poll rate 10 s after (re)connect
+// (APP_COMMISSIONING_CLOCK_DOWN_POLING_RATE_EVT -> zclCommissioning_Sleep),
+// which would silently override the Smart sleep mode, so we re-apply with a
+// delay that outlives that reset.
+#define APP_SMART_SLEEP_EVT 0x0800
 #endif
 
 /*********************************************************************
@@ -58,6 +65,15 @@ extern "C" {
 #define ATTRID_TIMEOPEN 0x0055
 #define ATTRID_TIMEBELL 0x0057
 #define ATTRID_TIMEREPORT 0x0056
+
+// Smart sleep mode (ported from MODKAM-Flower): the mode switch attribute
+// ComparisonPreviousData3, id 0x0216 in cluster genPowerCfg (POWER_CFG).
+#define ATTRID_ComparisonPreviousData3 0x0216
+
+// Poll rate (ms) used while Smart mode is enabled: the end device polls
+// the parent periodically ("smart" sleep), instead of poll rate 0
+// (sleep only until the next poll/keep-alive timeout, parent buffers).
+#define SMART_SLEEP_POLL_RATE 6500
 
 #define TIMER_RESTART TRUE
 #define TIMER_START FALSE
@@ -94,6 +110,7 @@ typedef struct {
     uint8 TimeOpen;
     uint8 TimeBell;
     uint8 TimeReport;
+    bool Smart; // Smart sleep mode: periodic poll instead of deep sleep
 } application_config_t;
 
 typedef struct {

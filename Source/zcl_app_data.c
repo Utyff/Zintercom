@@ -42,7 +42,7 @@ const uint8 zclApp_ApplicationVersion = 3;
 const uint8 zclApp_StackVersion = 4;
 
 //{length, 'd', 'a', 't', 'a'}
-const uint8 zclApp_Version[] = {9, '2', '.', '1', ' ', 'B', 'e', 't', 't', 'a'};
+const uint8 zclApp_Version[] = {10, '2', '.', '1', ' ', 'B', 'e', 't', 't', 'a', '2'};
 const uint8 zclApp_ManufacturerName[] = {4, 'U', 't', 'y', 'f'};
 const uint8 zclApp_ModelId[] = {13, 'D', 'I', 'Y', '_', 'Z', 'i', 'n', 't', 'e', 'r', 'c', 'o', 'm'};
 
@@ -56,9 +56,10 @@ const uint8 zclApp_PowerSource = POWER_SOURCE_DC;
 
 #define DEFAULT_ModeOpen Never
 #define DEFAULT_ModeSound SOUND_ENABLED
+#define DEFAULT_Smart false // Smart sleep disabled by default (deep sleep)
 
 #define DEFAULT_TimeRing 3 // seconds to ring, before answer
-#define DEFAULT_TimeTalk 2 // seconds to talk, before open
+#define DEFAULT_TimeTalk 1 // seconds to talk, before open
 #define DEFAULT_TimeOpen 2 // seconds to hold open
 #define DEFAULT_TimeBell 2 // seconds after last bell to finish ring
 
@@ -70,6 +71,7 @@ application_config_t zclApp_Config = {
     .TimeOpen = DEFAULT_TimeOpen,
     .TimeBell = DEFAULT_TimeBell,
     .TimeReport = DEFAULT_TimeReport,
+    .Smart = DEFAULT_Smart,
 };
 
 device_state_t zclApp_State = {
@@ -112,6 +114,9 @@ CONST zclAttrRec_t zclApp_AttrsFirstEP[] = {
     {ZCL_INTERCOM, {ATTRID_TIMEOPEN, ZCL_UINT8, RW, (void *)&zclApp_Config.TimeOpen}},
     {ZCL_INTERCOM, {ATTRID_TIMEBELL, ZCL_UINT8, RW, (void *)&zclApp_Config.TimeBell}},
     {ZCL_INTERCOM, {ATTRID_TIMEREPORT, ZCL_UINT8, RW, (void *)&zclApp_Config.TimeReport}},
+    // Smart sleep mode (smart_sleep in z2m) - same id 0x0216 in genPowerCfg
+    // as in MODKAM-Flower (ATTRID_ComparisonPreviousData3).
+    {POWER_CFG, {ATTRID_ComparisonPreviousData3, ZCL_DATATYPE_BOOLEAN, RW, (void *)&zclApp_Config.Smart}},
 };
 
 uint8 CONST zclApp_AttrsCount = (sizeof(zclApp_AttrsFirstEP) / sizeof(zclApp_AttrsFirstEP[0]));
@@ -149,4 +154,5 @@ void zclApp_ResetAttributesToDefaultValues(void) {
     zclApp_Config.TimeOpen = DEFAULT_TimeOpen;
     zclApp_Config.TimeBell = DEFAULT_TimeBell;
     zclApp_Config.TimeReport = DEFAULT_TimeReport;
+    zclApp_Config.Smart = DEFAULT_Smart;
 }

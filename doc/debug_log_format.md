@@ -8,7 +8,7 @@
 
 1. **Строка, начинающаяся с цифры** — это таймстемп: число секунд,
    прошедших с момента старта устройства (`osal_getClock()`).
-   Формат: `<сек> events <bitmask> <state>` — см. ниже строку событий.
+   Формат: `<сек> events <bitmask> <state> <smart>` — см. ниже строку событий.
    Строки без ведущей цифры — служебные сообщения модулей (инициализация,
    commissioning, factory reset) и продолжения сообщений с параметрами.
 2. **Параметры в конце сообщения.** У большинства сообщений есть
@@ -21,18 +21,19 @@
    grep -rn 'events 0x%x' Source/          # поиск шаблона формата
    ```
 
-   Форматная строка в коде (например `LREP("%ld events 0x%x %d\r\n", ...)`)
+   Форматная строка в коде (например `LREP("%ld events 0x%x %d %d\r\n", ...)`)
    показывает, какой аргумент за чем печатается.
 
 ## Строка событий
 
-Пример: `62 events 0x8000 1`
+Пример: `62 events 0x8000 1 0`
 
 | Поле | Значение |
 |---|---|
 | `62` | секунды с момента старта устройства |
 | `events 0x8000` | битовая маска pending-событий задачи OSAL |
 | `1` | текущее состояние `zclApp_State.State` |
+| `0` | текущее значение `zclApp_Config.Smart` (Smart sleep: 1 = периодический poll, 0 = deep sleep) |
 
 Состояния (`zcl_app.h`): `0 = Idle`, `1 = Ring`, `2 = Talk`, `3 = Open`.
 
@@ -51,6 +52,7 @@
 | `0x0100` | `APP_BTN_HOLD_EVT` | долгое нажатие кнопки |
 | `0x0200` | `APP_BTN_DOUBLE_EVT` | двойной клик кнопки |
 | `0x0400` | `APP_GOTO_SLEEP_EVT` | переход в сон (battery mode) |
+| `0x0800` | `APP_SMART_SLEEP_EVT` | отложенное повторное применение poll rate Smart sleep (battery mode, ставится из `ZDO_STATE_CHANGE`) |
 
 Высокий бит `0x8000` — системное событие `SYS_EVENT_MSG` (в очереди есть
 сообщение, например `KEY_CHANGE` или входящий ZCL-запрос).
@@ -129,6 +131,8 @@ Manual answer                             ; zclApp_ManualAnswer() → DoTalk, AN
 - `Bell start`, `Income ring release`, `Manual answer`, `Ring drop`,
   `LED`, `AUTH CB called`, `BasicResetCB` — сообщения `zcl_app.c`
   (`LREPMaster` — без таймстемпа);
+- `Smart sleep N, poll rate applied` — применение poll rate Smart sleep
+  (`zclApp_ApplySmartSleep()`; N = 1 — периодический poll 6.5 с, 0 — deep sleep);
 - `Click. Mode N, state N`, `Btn dbl. State N. SndMode N`, `Btn hold. State N`,
   `Wake-up click. Mode N` — логика кнопки (`zclApp_BtnClicks`);
 - `Mode changed Never>Once/Always - open door` — смена режима во время звонка

@@ -32,10 +32,11 @@ On/Off **намеренно не включён в simple descriptor**: если
 | `ModeOpen` | `Never` (0) | enum8 | Режим открытия двери: `Never`/`Once`/`Always`/`Drop` |
 | `ModeSound` | `SOUND_ENABLED` | boolean | Звук в слушалке (`true`) или через динамик (`false`) |
 | `TimeRing` | 3 | uint8 | Секунд звонка до ответа |
-| `TimeTalk` | 2 | uint8 | Секунд разговора до открытия |
+| `TimeTalk` | 1 | uint8 | Секунд разговора до открытия |
 | `TimeOpen` | 2 | uint8 | Секунд удержания открытой двери |
 | `TimeBell` | 2 | uint8 | Секунд после звонка до контрольного завершения сценария (`APP_BELL_STOP_EVT` → `zclApp_RingEnd()`); ставится в `zclApp_BellStarted` при звонке P0_0 только в состояниях `Idle`/`Ring` (в т.ч. при `ModeOpen == Never`), в `Talk`/`Open` не перезапускается |
 | `TimeReport` | 30 (battery) / 1 (DC) | uint8 | Периодичность report в минутах |
+| `Smart` | `false` | boolean | Smart sleep mode. `false` — deep sleep (poll rate 0, команды z2m выполняются после пробуждения); `true` — периодический poll `SMART_SLEEP_POLL_RATE` (6500 мс), команды приходят с небольшой задержкой. В battery-варианте собирается в `zclApp_ApplySmartSleep()`; для сетевого варианта (Router) не действует |
 
 `TimeReport` зависит от питания: в `ZIC_BATTERY_MODE` устройство спит, поэтому
 интервал 30 мин; при сетевом питании — 1 мин.
@@ -64,12 +65,12 @@ On/Off **намеренно не включён в simple descriptor**: если
 | 0x0001 | ApplicationVersion | uint8 | R | `zclApp_ApplicationVersion` (=3) |
 | 0x0004 | StackVersion | uint8 | R | `zclApp_StackVersion` (=4) |
 | 0x0005 | HWVersion | uint8 | R | `zclApp_HWRevision` (=1) |
-| 0x0006 | ManufacturerName | char str | R | `xyroe` |
+| 0x0006 | ManufacturerName | char str | R | `Utyf` |
 | 0x0007 | ModelIdentifier | char str | R | `DIY_Zintercom` |
 | 0x000A | DateCode | char str | R | генерируемая дата сборки (`version.c`) |
 | 0x000B | PowerSource | enum8 | R | Battery (`ZIC_BATTERY_MODE`) или DC |
 | 0x4000 | ClusterRevision | uint16 | R | 0x0002 |
-| 0x500A | SoftwareBuildID | char str | R | та же дата, что и DateCode |
+| 0x500A | SoftwareBuildID | char str | R | `zclApp_Version` — версия прошивки (`2.1 Beta2`) |
 
 ### 4.2. Power Config-кластер (0x0001)
 
@@ -97,6 +98,15 @@ On/Off **намеренно не включён в simple descriptor**: если
 | 0x0056 | `TIMEREPORTE` | uint8 | RW | `time_report` | Период report, мин |
 | 0x0057 | `TIMEBELL` | uint8 | RW | `time_bell` | Время после звонка до завершения, сек |
 
+### 4.4. Smart sleep — атрибут `ComparisonPreviousData3` в кластере genPowerCfg
+
+Флаг `Smart` (z2m `smart_sleep`) объявлен атрибутом `ATTRID_ComparisonPreviousData3`
+(ID 0x0216, boolean, RW) в кластере `POWER_CFG` (genPowerCfg, 0x0001). ID и имя
+атрибута унаследованы от проекта MODKAM-Flower (режим Smart sleep там
+переключается этим же атрибутом). `ON` — периодический poll родителя (6.5 с),
+`OFF` — deep sleep (команды выполняются после пробуждения кнопкой/звонком).
+Только battery-вариант; для Router (сетевое питание) не действует.
+
 Обозначения доступа (см. `zcl_app.h`):
 - `R` — read, `W` — write;
 - `RR` — read + reportable;
@@ -111,9 +121,10 @@ On/Off **намеренно не включён в simple descriptor**: если
 ## 5. Связь с z2m-конвертером
 
 `converters/DIYRuZ_Zintercom.js` (`zigbeeModel: DIY_Zintercom`, model
-`DIYRuZ_Zintercom`, external converter для z2m v1.35+, коммит `0711454`) мапит
+`DIYRuZ_Zintercom`, external converter для z2m v1.35+, коммит `f6917ae`) мапит
 атрибуты `0x0050–0x0057` в exposes `state`, `mode`, `sound`, `time_ring`,
-`time_talk`, `time_open`, `time_bell`, `time_report`. Кластер `ZCL_INTERCOM`
+`time_talk`, `time_open`, `time_bell`, `time_report`; атрибут `smart_sleep`
+(0x0216) мапится в кластере `genPowerCfg`. Кластер `ZCL_INTERCOM`
 (0x0101) в z2m отображается как `closuresDoorLock` (в exposes/командах используется
 имя `closuresDoorLock`, фактический ID кластера — 0x0101; в логах z2m видно
 `attributeReport` с атрибутами 0x50–0x57). Изменение таблицы атрибутов здесь
@@ -122,6 +133,20 @@ On/Off **намеренно не включён в simple descriptor**: если
 Конвертер настраивает binding на координатор (`closuresDoorLock`, `genPowerCfg`),
 reporting батареи (min 0 / max 3600 / change 0) и reporting атрибута `STATE`
 (0x0050) — фактический репорт отправляет `zclApp_OneReport` (bdb reporting).
+
+**z2m-нюанс (2.14):** expose `smart_sleep` в конвертере публикуется как строки
+`"ON"/"OFF"` (не булево): `fz.diy_zintercom_power_cfg` мапит атрибут `0x0216`
+в `smart_sleep = ['OFF','ON'][...]`. Это нужно потому, что z2m frontend рендерит
+binary switch со строгим сравнением `deviceValue === value_on`, где `value_on = "ON"`
+(строка); булево `true` никогда не совпадает со строкой `"ON"`, и переключатель
+всегда показывал бы OFF. Строки `"ON"/"OFF"` напрямую совпадают с
+`payload_on/payload_off`, поэтому стандартный `value_template` HA работает и
+кастомный `valueTemplate` не нужен. То же решение, что у атрибута `sound`, и как
+в MODKAM-Flower (`valueOn: ["ON", 1]`).
+
+При смене конвертера нужен перезапуск z2m и повторная публикация discovery
+(сущность HA переопределить нельзя — нужно переопубликовать config-сообщение
+через перезапуск z2m или удалить сущность в HA и дождаться новой discovery).
 
 ## 6. Сброс значений
 

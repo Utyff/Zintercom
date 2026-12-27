@@ -10,12 +10,20 @@ ZIC_BATTERY_MODE - На этапе компиляции добавляет/уд�
 - Таймер сна `APP_GOTO_SLEEP_EVT` (0x0400, объявлен только в battery-конфигурации):
   после `KEEP_WORK_TIME` (5000 мс) бездействия устройство гасит LED и уходит
   в `PWRMGR_CONSERVE`; если идёт звонок (`State != Idle`) — таймер перезапускается.
+- Smart sleep (`zclApp_Config.Smart`, z2m `smart_sleep`): при `Smart = true`
+  `zclApp_ApplySmartSleep()` выставляет poll rate 6.5 с (`NLME_SetPollRate`
+  `SMART_SLEEP_POLL_RATE`), при `false` — 0 (deep sleep, команды выполняются
+  после пробуждения); применяется в `zclApp_Init` и после сохранения атрибутов.
+  Poll rate может быть затёрт стеком (`ZDApp.c`, `bdb.c`, commissioning),
+  поэтому событие `ZDO_STATE_CHANGE` с `DEV_END_DEVICE` повторно применяет
+  его сразу и ещё раз через 15 с (`APP_SMART_SLEEP_EVT` 0x0800).
 - Флаг `asleep` — отметка «устройство было в сне»: ставится при уходе в сон
   (`APP_GOTO_SLEEP_EVT` в `Idle`), сбрасывается первым коротким кликом,
   который только показывает текущий режим не меняя его, или входящим звонком.
   Используется для логики «первого клика после сна» (см. раздел 5).
 - Функция `zclApp_KeepWork()` — продление работы (`PWRMGR_HOLD` + перезапуск таймера сна);
-  вызывается из `zclApp_Init` и `zclApp_HandleKeys`.
+  вызывается из `zclApp_Init`, `zclApp_HandleKeys` и `zclApp_WorkWithLEDs`
+  (продлевает работу после кликов, звонка и Zigbee-событий, доходящих до LED-обновления).
 - Переменная `btnProcessState` — состояние `State`, запомненное при нажатии кнопки;
   удержание (>2 с) обрабатывается только если состояние при нажатии и отпускании
   одинаково: сброс режимов (`Idle → Idle`) или drop звонка (`Ring → Ring`);
@@ -82,7 +90,10 @@ ZIC_BATTERY_MODE - На этапе компиляции добавляет/уд�
    (пины зависят от платы: `HAL_BOARD_TARGET` — `P0_1/P0_2/P0_3`,
    `HAL_BOARD_CHDTECH_DEV` — `P0_1/P1_2/P1_3`, см. `Source/hal_board_cfg.h`),
    P0_0 (звонок) как вход.
-6. В `ZIC_BATTERY_MODE` — `ZMacSetTransmitPower(TX_PWR_PLUS_4)` и
+6. `zclApp_ApplySmartSleep()` — применение poll rate Smart sleep
+   (`NLME_SetPollRate` 6.5 с / 0) по восстановленному из NV значению
+   `zclApp_Config.Smart`.
+7. В `ZIC_BATTERY_MODE` — `ZMacSetTransmitPower(TX_PWR_PLUS_4)` и
    `zclApp_KeepWork()` — стартовое окно работы `KEEP_WORK_TIME` (5 с)
    перед возможным уходом в сон.
 
@@ -95,7 +106,7 @@ ZIC_BATTERY_MODE - На этапе компиляции добавляет/уд�
 
 | Событие | Действие |
 |---|---|
-| `SYS_EVENT_MSG` | разбор очереди сообщений: `KEY_CHANGE` → `zclApp_HandleKeys`; `ZCL_INCOMING_MSG` — освобождение `attrCmd` |
+| `SYS_EVENT_MSG` | разбор очереди сообщений: `KEY_CHANGE` → `zclApp_HandleKeys`; `ZCL_INCOMING_MSG` — освобождение `attrCmd`; `ZDO_STATE_CHANGE` (`DEV_END_DEVICE`) → повторное применение Smart sleep poll rate сразу и через 15 с (`APP_SMART_SLEEP_EVT`) |
 | `APP_REPORT_EVT` | `zclApp_OneReport()` — отправление периодического ZigBee отчёта |
 | `APP_SAVE_ATTRS_EVT` | сохранение конфига в NV + перезапуск report-таймера |
 | `APP_BTN_CLICK_EVT` | одиночный клик → `zclApp_BtnClicks(1)` |
@@ -105,8 +116,9 @@ ZIC_BATTERY_MODE - На этапе компиляции добавляет/уд�
 | `APP_OPEN_DOOR_EVT` | `zclApp_OpenDoor()` — открытие двери; ставится в `zclApp_TalkStart` на `TimeTalk` сек (режимы `Once`/`Always`) |
 | `APP_RING_END_EVT` | `zclApp_RingEnd()` — завершение сценария; ставится в `zclApp_TalkStart`/`zclApp_OpenDoor` на `TimeTalk`/`TimeOpen` сек |
 | `APP_BELL_STOP_EVT` | `zclApp_RingEnd()` — контрольный таймер завершения звонка; ставится в `zclApp_BellStarted` при звонке P0_0 **только в состояниях `Idle`/`Ring`** на `TimeBell` сек (в т.ч. при `ModeOpen == Never`); отменяется при входе в `Talk` (`zclApp_TalkStart`) |
-| `APP_WORK_LED_EVT` | Вызов `zclApp_WorkWithLEDs()` → обновление LED (сном не управляет) |
+| `APP_WORK_LED_EVT` | Вызов `zclApp_WorkWithLEDs()` → обновление LED; в battery-режиме дополнительно `zclApp_KeepWork()` (продлевает работу) |
 | `APP_GOTO_SLEEP_EVT` (battery mode) | Если `State == Idle` — гасит все LED, ставит `asleep = true` и `PWRMGR_CONSERVE` (сон); иначе перезапускает таймер ещё на `KEEP_WORK_TIME` (звонок идёт) |
+| `APP_SMART_SLEEP_EVT` (battery mode) | Отложенное повторное применение poll rate Smart sleep (`zclApp_ApplySmartSleep()`), ставится в обработчике `ZDO_STATE_CHANGE` через 15 с — переживает сброс poll rate в `zstack-lib/commissioning.c` и стеке |
 
 ## 3. Обработка входов: звонок и кнопка (`zclApp_HandleKeys`)
 
@@ -285,7 +297,9 @@ P2_0; счётчик кликов; таймеры `APP_BTN_HOLD_EVT` (`BTN_HOLD_
 
 ## 6. LED-индикация (`zclApp_WorkWithLEDs`)
 
-Отложенное событие `APP_WORK_LED_EVT`. Функция **только управляет LED**.
+Отложенное событие `APP_WORK_LED_EVT`. Функция управляет LED; в battery-режиме
+ дополнительно выполняет `zclApp_KeepWork()` — продлевает бодрствование после
+ событий, доходящих до LED-обновления (клик, звонок, Zigbee-команда).
 
 Включение/выключение LED по текущему состоянию:
 

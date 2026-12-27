@@ -60,6 +60,23 @@ const repInterval = {
 };
 
 const fz = {
+  diy_zintercom_power_cfg: {
+      cluster: 'genPowerCfg',
+      type: ['attributeReport', 'readResponse'],
+      convert: (model, msg, publish, options, meta) => {
+          const result = {};
+          if (msg.data.hasOwnProperty(0x0216)) {
+              // Publish as "ON"/"OFF" strings (not boolean): the z2m frontend
+              // renders the binary switch with a strict comparison
+              // (deviceValue === value_on, where value_on = "ON"). A boolean
+              // true never matches the string "ON", so the toggle would always
+              // show OFF. Same approach as the `sound` attribute and as
+              // MODKAM-Flower (valueOn: ["ON", 1]).
+              result.smart_sleep = ['OFF', 'ON'][msg.data[0x0216] ? 1 : 0];
+          }
+          return result;
+      },
+  },
   diy_zintercom_config: {
       cluster: 'closuresDoorLock',
       type: ['attributeReport', 'readResponse'],
@@ -95,6 +112,19 @@ const fz = {
 }
 
 const tz = {
+  diy_zintercom_power_cfg: {
+      key: ['smart_sleep'],
+      convertSet: async (entity, key, rawValue, meta) => {
+          const value = rawValue === 'ON' || rawValue === true || rawValue === 1 ? 1 : 0;
+          await entity.write('genPowerCfg', {0x0216: {value, type: 0x10}});
+          return {
+              state: {smart_sleep: value === 1 ? 'ON' : 'OFF'},
+          };
+      },
+      convertGet: async (entity, key, meta) => {
+          await entity.read('genPowerCfg', [0x0216]);
+      },
+  },
   diy_zintercom_config: {
       key: ['state', 'mode', 'sound', 'time_ring', 'time_talk', 'time_open', 'time_bell', 'time_report'],
       convertSet: async (entity, key, rawValue, meta) => {
@@ -156,10 +186,12 @@ const device = {
     fromZigbee: [
         fromZigbeeConverters.battery,
         fz.diy_zintercom_config,
+        fz.diy_zintercom_power_cfg,
     ],
     toZigbee: [
         toZigbeeConverters.factory_reset,
         tz.diy_zintercom_config,
+        tz.diy_zintercom_power_cfg,
     ],
     meta: {
         configureKey: 1,
@@ -203,6 +235,13 @@ const device = {
             .withDescription('Time after last bell to finish ring'),
         exposes.numeric('time_report', ea.ALL).withUnit('min')
             .withDescription('Reporting interval'),
+        exposes.binary('smart_sleep', ea.ALL, 'ON', 'OFF')
+            // `smart_sleep` is published as "ON"/"OFF" strings (see fz above),
+            // which match payload_on/payload_off directly, so the default HA
+            // value_template works. No custom valueTemplate needed.
+            .withDescription('Smart sleep mode: ON - periodic poll (commands arrive '
+                + 'with a small delay), OFF - deep sleep (commands are executed on '
+                + 'the next wake-up)'),
         ep.battery(),
     ],
 };
