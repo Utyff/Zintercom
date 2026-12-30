@@ -1,142 +1,81 @@
-# Zintercom
+# ZIntercom
 
-> **⚠️ УСТАРЕВШИЙ ДОКУМЕНТ.** Информация в этом файле может быть неактуальна
-> (например, описание кнопки и режимов относится к старой прошивке v1.0;
-> см. актуальную документацию в `doc/main.md`).
-> Менять этот файл разрешено **только по явному указанию**.
-[![GitHub version](https://img.shields.io/github/release/xyzroe/Zintercom.svg)](https://github.com/xyzroe/Zintercom/releases)
-[![GitHub download](https://img.shields.io/github/downloads/xyzroe/Zintercom/total.svg)](https://github.com/xyzroe/Zintercom/latest)
-[![License](https://img.shields.io/github/license/xyzroe/Zintercom.svg)](LICENSE.txt)
+[![License](https://img.shields.io/github/license/utyff/Zintercom.svg)](LICENSE)
 
-## How to compile
-Follow this article https://zigdevwiki.github.io/Begin/IAR_install/
+##### Zigbee Intercom Automator
+Это устройство предназначено для управления координатным домофоном через Zigbee.
 
-##### Zigbee Intercom Automator  
-This device is designed to control the matrix intercom using Zigbee.
+С помощью zigbee2mqtt вы можете:
+1. Получать уведомление, когда звонит домофон. (также поддерживается **прямой биндинг**)
+2. Отключать звук в трубке домофона.
+3. Автоматически или вручную открывать дверь или сбрасывать вызов при звонке домофона.
 
-Using zigbee2mqtt you can:
-1. Receive a notification when the intercom rings. (also support **direct bind**)
-2. Mute the sound on the intercom handset.
-3. Automatically or manually open the door or hang up when the intercom rings.
+Существует 4 рабочих режима:
+1. `Never` — обычный режим работы, управление с помощью трубки
+2. `Once` — однократное открытие двери при звонке домофона
+3. `Always` — открытие двери при каждом звонке домофона
+4. `Drop` — сброс всех звонков домофона, сразу после запуска
 
-There are 4 work modes:  
-1. `Never` - ordinary work mode, use a handset to control  
-2. `Once` - one-time open door when intercom rings  
-3. `Always` - open door when intercom rings  
-4. `Drop` - hangs up all intercom rings, right after the start  
+Менять режим работы можно через z2m либо кнопкой на устройстве.  
+Короткое нажатие кнопки меняет режим открывания двери. Длинное (2 сек) нажатие меняет режимом звука.
 
-You can change the operating mode using z2m or by short press the button. (< 1000ms)  
-After pressing the button, the LED will flash at 4 Hz. 
-The number of flashes indicates the current operating mode.  
+Если вы хотите использовать батарейную версию, без трубки - не отключайте звук в z2m, а подключите внешний резистор 50 Ом вместо трубки домофона для ее эмуляции. Т.к. в режиме "без звука" ток потребления 12 мА.
 
-You can control sound mode using z2m or by long-press the button. (1000ms < X < 5000ms)  
-After pressing the button, the LED will flash at 1.5 Hz.  
-One flash - OFF, two flashes - ON.  
+### Подключение в сеть Zigbee 
+Сброс до Factory New (FN) перезапуском устройства 5 раз с интервалами менее 5 секунд.  
+Сброс до FN нажатием и удержанием BTN в течение 10 секунд.
 
-## Hardware v2.0
-New version of the board with RGB led support.  
-All known bugs and shortcomings have been fixed.  
-Thanks [@Utyff](https://github.com/Utyff)
-### [More info](https://github.com/diyruz/Zintercom/blob/master/README-RGB.md)
-  
-  
-  
-  
-  
-## Important info
-#### 1
-In Gerber PCB v1.0 committed on Apr 14, there are some errors in the silkscreen layers:
-1. 'Line-' and 'Phone-' are reversed.
-2. '+' and '-' are also reversed.  
+### Как добавить устройство в zigbee2mqtt
+Z2M (v2.14) имеет встроенный конвертер для ZIntercome и после Join устройство работает нормально.
+Но встроенный в z2m конвертер не поддерживает выключатель "Smart sleep".  
+Для полной работы с батарейной версией надо добавить в Z2M [внешний конвертер](https://www.zigbee2mqtt.io/information/configuration.html#external-converters-configuration). Положите файл конвертера [DIYRuZ_Zintercom.js](https://github.com/utyff/Zintercom/blob/master/converters/DIYRuZ_Zintercom.js) в папку data\external_converters.
 
-Just plug by swapping.  
-  
-#### 2
-The problem of cross-calls to other apartments:  
-it was revealed that the intercom circuit is closed through the reverse diode of the u2 transistor (thanks to @Alex_AW)  
-to prevent it, you need to add a diode according to the diagram:  
-![](/images/fix_error_rings.png)  
+![](/images/z2m_dashboard.png)
 
-#### 3
-If you want to use the battery version without a handset, do not turn off the sound in z2m, but use an external resistor to emulate the intercom handset, according to the diagram:  
-![](/images/battery_no_handset.png)    
-   
-   
-### How to join
-Reset to FN by reboot the device 5 times with intervals of less than 10 seconds.  
-Reset to FN by pressing and holding BTN for 5 seconds.  
+### Питание модуля
 
-LED will flash during reset.  
+- **Внешнее питание 5–9 В (прошивка Router):** устройство работает постоянно. Потребление <100мА.
+- **2×AAA (прошивка End Device):** батарейный отсек на плате.
+  Подробнее о работе с батарейками в [инструкции пользователя](doc/user_manual.md).
 
-![](/images/z2m_dashboard.gif)  
+### Биндинг
+Устройство поддерживает прямое связывание входящего звонка с кластером onOff.  
+Например, вы можете включить свет, пока в домофон идёт звонок, для уведомления в бесшумном режиме.
 
+## Варианты прошивки
+Прошивка имеет 6 вариантов.  
+Для разных ZigBee-модулей и источников питания.
 
-### How to add device into zigbe2mqtt
-Use [external converters](https://www.zigbee2mqtt.io/information/configuration.html#external-converters-configuration) feature
+- `EndDevice` — для питания от батареек
+- `Router` — для внешнего питания  
+ --  
+- `PA1` — для модуля E18-MS1PA1
+- `PA2` — для модуля E18-MS1PA2
+- `без суффикса` — для модуля E18-MS1
 
-Converter file located [here](https://github.com/diyruz/Zintercom/blob/master/converters/DIYRuZ_Zintercom.js)  
+## Первая версия ZIntercom
+Старая версия [ZIntercom](https://github.com/diyruz/Zintercom) отличается только светодиодом - один Led вместо RGB.  
+Прошивка работает со старой версией ZIntercom.
 
-![](/images/z2m_exposes.png)  
+## Как скомпилировать
+Следуйте этой инструкции https://zigdevwiki.github.io/Begin/IAR_install/
+>Для компиляции в IAR 10.40 добавьте в Tools\f8w2530.xcl:  
+>//  
+>//  Device specific symbol definitions  
+>//  ==================================  
+>-D?B=F0                       // B register location  
+>-D?IE=A8                      // Interrupt Enable register location  
+>-D?IP=A9                      // Interrupt Priority register location
 
-### Schematic
+### PCB
 
-![](/hardware/Schematic_Zintercom.png)  
+![](/hardware/Front_3D.jpg)
 
+### Схема
 
-### PCB size  
+![](/hardware/Schematic_Zintercom_rgb.png)
 
-`57.5mm x 27.3mm`  
-![](/images/dimensions.png)  
-
-
-### DC Power  
-
-5-10 V  
-  
-Support `router` and `end device` modes.  
-Install `E18-MS1PA1`, `E18-MS1PA2` or `E18-MS1-PCB`.   
-
-![](/images/front_side.png)  
-
-![](/images/back_DC_5-9V.png)  
-
-
-### Battery Power  
-
-2 * AAA batteries  
-  
-Support only `end device` mode.  
-Install `E18-MS1-PCB` only!  
-
-Do not turn off `sound` because it turns U2 forever, which will drain the battery much faster.
-
-Since the device is in sleep mode, it cannot receive commands.  
-But you can set the button mode or at the time of the call.  
-
-If any commands are in the coordinator's queue, they will be executed after a button is pressed or a call is received.
-
-![](/images/back_2xAAA.png)  
-
-##### The mode set by the Zigbee command `overwrites` the mode set by the button.
-
-### Binding
-The device supports the direct binding of an incoming call to the onOff cluster.  
-
-For example, you can turn on the light while a call comes to the intercom, for notification in mute mode.
-
-
-### Files to reproduce
-* [Gerbers and BOM](https://github.com/diyruz/Zintercom/tree/master/hardware) by [xyzroe](https://t.me/xyzroe)  
-* [Firmware](https://github.com/diyruz/Zintercom/releases) by [xyzroe](https://t.me/xyzroe)  
-* [Case stl](https://www.thingiverse.com/thing:4866356) by [dreamertwo](https://t.me/dreamertwo) 
-
-![](https://cdn.thingiverse.com/assets/0b/2f/09/d3/37/large_display_2021-05-22_22-55-43.JPG)
-
-### Like ♥️?
-[!["Buy Me A Coffee"](https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png)](https://www.buymeacoffee.com/xyzroe)
-
-
-### Inspired by
-The original scheme of the intercom opener by [Alexander Vaidurov](https://easyeda.com/Alex_AW/domofon-with-battery)  
-Various hardware solutions by [Jager](https://modkam.ru)  
-Firmware for different Zigbee devices by [Anonymous](https://github.com/nurikk/)  
+### Файлы для повторения
+* [Gerber](https://github.com/diyruz/Zintercom/tree/master/hardware)  
+* [Прошивка](https://github.com/utyff/Zintercom/releases)
+* [Schematics and PCB open source](https://oshwlab.com/Utyf/zcom)

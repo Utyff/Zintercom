@@ -1,249 +1,129 @@
-const zigbeeHerdsmanConverters = require('zigbee-herdsman-converters');
+const {toZigbee} = require('zigbee-herdsman-converters');
+const {
+    battery,
+    binary,
+    numeric,
+    enumLookup,
+    bindCluster,
+    setupConfigureForReporting,
+} = require('zigbee-herdsman-converters/lib/modernExtend');
 
-const exposes = zigbeeHerdsmanConverters['exposes'] || require("zigbee-herdsman-converters/lib/exposes");
+const definition = {
+    zigbeeModel: ["DIY_Zintercom"],
+    model: "DIYRuZ_Zintercom",
+    vendor: "DIYRuZ",
+    description: "Matrix intercom auto opener (https://diyruz.github.io/posts/zintercom/)",
+    icon: "https://raw.githubusercontent.com/utyff/Zintercom/master/images/z2m.png",
+    extend: [
+        // --- closuresDoorLock cluster, vendor attributes 0x0050..0x0057 ---
 
-const ep = exposes.presets;
-const ea = exposes.access;
-const fromZigbeeConverters = zigbeeHerdsmanConverters.fromZigbeeConverters || zigbeeHerdsmanConverters.fromZigbee;
-const toZigbeeConverters = zigbeeHerdsmanConverters.toZigbeeConverters || zigbeeHerdsmanConverters.toZigbee;
+        // Read-only state; reporting configured separately below (old converter
+        // did not allow set/get of `state` itself).
+        enumLookup({
+            name: "state",
+            lookup: {"Idle": 0, "Ring": 1, "Talk": 2, "Open": 3, "Drop": 4},
+            cluster: "closuresDoorLock",
+            attribute: {ID: 0x0050, type: 0x30},
+            access: "STATE",
+            description: "Current state",
+        }),
+        enumLookup({
+            name: "mode",
+            lookup: {"Never": 0, "Once": 1, "Always": 2, "Drop": 3},
+            cluster: "closuresDoorLock",
+            attribute: {ID: 0x0051, type: 0x30},
+            access: "ALL",
+            description: "Select open mode",
+        }),
+        binary({
+            name: "sound",
+            valueOn: ["ON", 1],
+            valueOff: ["OFF", 0],
+            cluster: "closuresDoorLock",
+            attribute: {ID: 0x0052, type: 0x10},
+            access: "ALL",
+            description: "Enable or disable sound",
+        }),
+        numeric({
+            name: "time_ring",
+            unit: "sec",
+            cluster: "closuresDoorLock",
+            attribute: {ID: 0x0053, type: 0x20},
+            access: "ALL",
+            description: "Time to ring before answer",
+        }),
+        numeric({
+            name: "time_talk",
+            unit: "sec",
+            cluster: "closuresDoorLock",
+            attribute: {ID: 0x0054, type: 0x20},
+            access: "ALL",
+            description: "Time to hold before open",
+        }),
+        numeric({
+            name: "time_open",
+            unit: "sec",
+            cluster: "closuresDoorLock",
+            attribute: {ID: 0x0055, type: 0x20},
+            access: "ALL",
+            description: "Time to open before end",
+        }),
+        numeric({
+            name: "time_bell",
+            unit: "sec",
+            cluster: "closuresDoorLock",
+            attribute: {ID: 0x0057, type: 0x20},
+            access: "ALL",
+            description: "Time after last bell to finish ring",
+        }),
+        numeric({
+            name: "time_report",
+            unit: "min",
+            cluster: "closuresDoorLock",
+            attribute: {ID: 0x0056, type: 0x20},
+            access: "ALL",
+            description: "Reporting interval",
+        }),
 
+        // Reporting for `state` (0x0050): min 0, max 3600, change 0.
+        // bindCluster is not used for this attribute - reporting setup binds it.
+        // `configure` must be an array: z2m calls ext.configure.filter(...).
+        {
+            configure: [setupConfigureForReporting(
+                "closuresDoorLock", {ID: 0x0050, type: 0x30},
+                {config: {min: 0, max: 3600, change: 0}, access: "STATE"},
+            )],
+            isModernExtend: true,
+        },
 
-const bind = async (endpoint, target, clusters) => {
-    for (const cluster of clusters) {
-        await endpoint.bind(cluster, target);
-    }
-};
+        // --- genPowerCfg cluster: smart sleep (attribute 0x0216) ---
+        // Published as "ON"/"OFF" strings (valueOn/valueOff), so z2m frontend
+        // renders the switch correctly without a custom value_template.
+        binary({
+            name: "smart_sleep",
+            valueOn: ["ON", 1],
+            valueOff: ["OFF", 0],
+            cluster: "genPowerCfg",
+            attribute: {ID: 0x0216, type: 0x10},
+            access: "ALL",
+            description: "Smart sleep mode: ON - periodic poll (commands arrive "
+                + "with a small delay), OFF - deep sleep (commands are executed "
+                + "on the next wake-up)",
+        }),
 
-const configureReporting = {
-    currentPositionLiftPercentage: async (endpoint, overrides) => {
-        const payload = configureReportingPayload('currentPositionLiftPercentage', 1, repInterval.MAX, 1, overrides);
-        await endpoint.configureReporting('closuresWindowCovering', payload);
-    },
-    batteryPercentageRemaining: async (endpoint, overrides) => {
-        const payload = configureReportingPayload(
-            'batteryPercentageRemaining', repInterval.HOUR, repInterval.MAX, 0, overrides,
-        );
-        await endpoint.configureReporting('genPowerCfg', payload);
-    },
-    batteryVoltage: async (endpoint, overrides) => {
-        const payload = configureReportingPayload('batteryVoltage', repInterval.HOUR, repInterval.MAX, 0, overrides);
-        await endpoint.configureReporting('genPowerCfg', payload);
-    },
-}
+        // Bind genPowerCfg (battery cluster reporting is bound by battery() below).
+        bindCluster({cluster: "genPowerCfg"}),
 
-const configureReportingPayload = (attribute, min, max, change, overrides) => {
-    const payload = {
-        attribute: attribute,
-        minimumReportInterval: min,
-        maximumReportInterval: max,
-        reportableChange: change,
-    };
-
-
-    if (overrides) {
-        if (overrides.hasOwnProperty('min')) payload.minimumReportInterval = overrides.min;
-        if (overrides.hasOwnProperty('max')) payload.maximumReportInterval = overrides.max;
-        if (overrides.hasOwnProperty('change')) payload.reportableChange = overrides.change;
-    }
-
-    return [payload];
-};
-
-const repInterval = {
-    MAX: 62000,
-    HOUR: 3600,
-    MINUTES_30: 1800,
-    MINUTES_15: 900,
-    MINUTES_10: 600,
-    MINUTES_5: 300,
-    MINUTE: 60,
-};
-
-const fz = {
-  diy_zintercom_power_cfg: {
-      cluster: 'genPowerCfg',
-      type: ['attributeReport', 'readResponse'],
-      convert: (model, msg, publish, options, meta) => {
-          const result = {};
-          if (msg.data.hasOwnProperty(0x0216)) {
-              // Publish as "ON"/"OFF" strings (not boolean): the z2m frontend
-              // renders the binary switch with a strict comparison
-              // (deviceValue === value_on, where value_on = "ON"). A boolean
-              // true never matches the string "ON", so the toggle would always
-              // show OFF. Same approach as the `sound` attribute and as
-              // MODKAM-Flower (valueOn: ["ON", 1]).
-              result.smart_sleep = ['OFF', 'ON'][msg.data[0x0216] ? 1 : 0];
-          }
-          return result;
-      },
-  },
-  diy_zintercom_config: {
-      cluster: 'closuresDoorLock',
-      type: ['attributeReport', 'readResponse'],
-      convert: (model, msg, publish, options, meta) => {
-          const result = {};
-          if (msg.data.hasOwnProperty(0x0050)) {
-              result.state = ['Idle', 'Ring', 'Talk', 'Open', 'Drop'][msg.data[0x0050]];
-          }
-          if (msg.data.hasOwnProperty(0x0051)) {
-              result.mode = ['Never', 'Once', 'Always', 'Drop'][msg.data[0x0051]];
-          }
-          if (msg.data.hasOwnProperty(0x0052)) {
-              result.sound = ['OFF', 'ON'][msg.data[0x0052]];
-          }
-          if (msg.data.hasOwnProperty(0x0053)) {
-              result.time_ring = msg.data[0x0053];
-          }
-          if (msg.data.hasOwnProperty(0x0054)) {
-              result.time_talk = msg.data[0x0054];
-          }
-          if (msg.data.hasOwnProperty(0x0055)) {
-              result.time_open = msg.data[0x0055];
-          }
-          if (msg.data.hasOwnProperty(0x0057)) {
-              result.time_bell = msg.data[0x0057];
-          }
-          if (msg.data.hasOwnProperty(0x0056)) {
-              result.time_report = msg.data[0x0056];
-          }
-          return result;
-      },
-  },
-}
-
-const tz = {
-  diy_zintercom_power_cfg: {
-      key: ['smart_sleep'],
-      convertSet: async (entity, key, rawValue, meta) => {
-          const value = rawValue === 'ON' || rawValue === true || rawValue === 1 ? 1 : 0;
-          await entity.write('genPowerCfg', {0x0216: {value, type: 0x10}});
-          return {
-              state: {smart_sleep: value === 1 ? 'ON' : 'OFF'},
-          };
-      },
-      convertGet: async (entity, key, meta) => {
-          await entity.read('genPowerCfg', [0x0216]);
-      },
-  },
-  diy_zintercom_config: {
-      key: ['state', 'mode', 'sound', 'time_ring', 'time_talk', 'time_open', 'time_bell', 'time_report'],
-      convertSet: async (entity, key, rawValue, meta) => {
-          const lookup = {
-              'OFF': 0x00,
-              'ON': 0x01,
-          };
-          const modeOpenLookup = {
-              'Never': '0',
-              'Once': '1',
-              'Always': '2',
-              'Drop': '3',
-          };
-
-
-          let value = lookup.hasOwnProperty(rawValue) ? lookup[rawValue] : parseInt(rawValue, 10);
-
-          if (key == 'mode') {
-              value = modeOpenLookup.hasOwnProperty(rawValue) ? modeOpenLookup[rawValue] : parseInt(rawValue, 10);
-          }
-
-          const payloads = {
-              mode: {0x0051: {value, type: 0x30}},
-              sound: {0x0052: {value, type: 0x10}},
-              time_ring: {0x0053: {value, type: 0x20}},
-              time_talk: {0x0054: {value, type: 0x20}},
-              time_open: {0x0055: {value, type: 0x20}},
-              time_bell: {0x0057: {value, type: 0x20}},
-              time_report: {0x0056: {value, type: 0x20}},
-          };
-
-          await entity.write('closuresDoorLock', payloads[key]);
-          return {
-              state: {[key]: rawValue},
-          };
-      },
-      convertGet: async (entity, key, meta) => {
-          const payloads = {
-              state: ['closuresDoorLock', 0x0050],
-              mode: ['closuresDoorLock', 0x0051],
-              sound: ['closuresDoorLock', 0x0052],
-              time_ring: ['closuresDoorLock', 0x0053],
-              time_talk: ['closuresDoorLock', 0x0054],
-              time_open: ['closuresDoorLock', 0x0055],
-              time_bell: ['closuresDoorLock', 0x0057],
-              time_report: ['closuresDoorLock', 0x0056],
-          };
-          await entity.read(payloads[key][0], [payloads[key][1]]);
-      },
-  },
-}
-
-const device = {
-    zigbeeModel: ['DIY_Zintercom'],
-    model: 'DIYRuZ_Zintercom',
-    vendor: 'DIYRuZ',
-    description: '[Matrix intercom auto opener](https://diyruz.github.io/posts/zintercom/)',
-    icon: 'https://raw.githubusercontent.com/diyruz/Zintercom/master/images/z2m.png',
-    fromZigbee: [
-        fromZigbeeConverters.battery,
-        fz.diy_zintercom_config,
-        fz.diy_zintercom_power_cfg,
+        // Battery with reporting as in the old converter (min 0, max 3600, change 0).
+        battery({
+            percentage: true,
+            lowStatus: false,
+            voltage: true,
+            percentageReportingConfig: {min: 0, max: 3600, change: 0},
+            voltageReportingConfig: {min: 0, max: 3600, change: 0},
+        }),
     ],
-    toZigbee: [
-        toZigbeeConverters.factory_reset,
-        tz.diy_zintercom_config,
-        tz.diy_zintercom_power_cfg,
-    ],
-    meta: {
-        configureKey: 1,
-    },
-    configure: async (device, coordinatorEndpoint) => {
-        const firstEndpoint = device.getEndpoint(1);
-
-        await bind(firstEndpoint, coordinatorEndpoint, ['closuresDoorLock', 'genPowerCfg']);
-
-        const overides = {min: 0, max: 3600, change: 0};
-        await configureReporting.batteryVoltage(firstEndpoint, overides);
-        await configureReporting.batteryPercentageRemaining(firstEndpoint, overides);
-
-        const payload = [{
-            attribute: {
-                ID: 0x0050,
-                type: 0x30,
-            },
-            minimumReportInterval: 0,
-            maximumReportInterval: 3600,
-            reportableChange: 0,
-          },
-        ];
-        await firstEndpoint.configureReporting('closuresDoorLock', payload);
-
-    },
-    exposes: [
-        exposes.enum('state', ea.STATE_GET, ['Idle', 'Ring', 'Talk', 'Open', 'Drop'])
-            .withDescription('Current state'),
-        exposes.enum('mode', ea.ALL, ['Never', 'Once', 'Always', 'Drop'])
-            .withDescription('Select open mode'),
-        exposes.binary('sound', ea.ALL, 'ON', 'OFF').withProperty('sound')
-            .withDescription('Enable or disable sound'),
-        exposes.numeric('time_ring', ea.ALL).withUnit('sec')
-            .withDescription('Time to ring before answer'),
-        exposes.numeric('time_talk', ea.ALL).withUnit('sec')
-            .withDescription('Time to hold before open'),
-        exposes.numeric('time_open', ea.ALL).withUnit('sec')
-            .withDescription('Time to open before end'),
-        exposes.numeric('time_bell', ea.ALL).withUnit('sec')
-            .withDescription('Time after last bell to finish ring'),
-        exposes.numeric('time_report', ea.ALL).withUnit('min')
-            .withDescription('Reporting interval'),
-        exposes.binary('smart_sleep', ea.ALL, 'ON', 'OFF')
-            // `smart_sleep` is published as "ON"/"OFF" strings (see fz above),
-            // which match payload_on/payload_off directly, so the default HA
-            // value_template works. No custom valueTemplate needed.
-            .withDescription('Smart sleep mode: ON - periodic poll (commands arrive '
-                + 'with a small delay), OFF - deep sleep (commands are executed on '
-                + 'the next wake-up)'),
-        ep.battery(),
-    ],
+    toZigbee: [toZigbee.factory_reset],
 };
 
-module.exports = device;
+module.exports = definition;

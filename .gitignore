@@ -54,8 +54,7 @@ CC2530DB/CHDTECH_DEV*
 CC2530DB/Zintercom*
 
 Source/version.c
-!.vscode/
-.vscode/settings.json
+.vscode/
 firmwares/*
 .idea/
 cmake-build-debug/

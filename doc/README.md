@@ -15,10 +15,9 @@
 | [intercom_protocol.md](intercom_protocol.md) | Протокол координатного домофона: сигналы линии, электрические параметры |
 | [zstack-lib.md](zstack-lib.md) | Библиотека общих утилит `zstack-lib` (git submodule) |
 | [todo-ai.md](todo-ai.md) | Пробелы в документации и план доработок прошивки |
-| `swrs081b.pdf` | Datasheet CC2530 (TI) |
+| [swrs081b.pdf](swrs081b.pdf) | Datasheet CC2530 (TI) |
 | `hardware/Schematic_Zintercom_rgb.png` | Принципиальная схема устройства (RGB-версия) |
-| `hardware/Schematic_Zintercom.png` | Принципиальная схема платы v1.0 |
-| `hardware/Gerber_*.zip`, `hardware/BOM_Zintercom.csv` | Gerber-файлы плат и спецификация компонентов |
+| `hardware/Gerber_Zintercom_rgb.zip` | Gerber-файлы платы |
 
 ## Основные связи
 

@@ -3,7 +3,23 @@
 ## О проекте
 Zintercom (DIYRuZ) — прошивка Zigbee-устройства для управления координатным домофоном (CC2530, Z-Stack 3.0.2).
 Функции: уведомление о звонке домофона, отключение звука трубки, автоматическое/ручное открытие двери.
-Режимы: `Never`, `Once`, `Always`, `Drop` (переключаются кнопкой или через z2m).
+Режимы открытия (`ModeOpen`): `Never`, `Once`, `Always`, `Drop` (переключаются кнопкой или через z2m).
+Режим звука (`ModeSound`): ON/OFF (звук трубки). В battery mode есть Smart sleep:
+устройство спит, но периодически опрашивает роутер (`SMART_SLEEP_POLL_RATE`, 6500 мс),
+чтобы получать команды z2m без пробуждения по кнопке/звонку.
+
+## Документация
+- `README.md` и `README-RGB.md` — актуальные, переведены на русский язык.
+- **Актуальная техническая документация — папка `doc/`** (источник истины для ИИ-агентов):
+  `doc/main.md` — спецификация проекта, `doc/README.md` — индекс документации,
+  `doc/zcl_app.md`, `doc/zcl_app_data.md` — описание модулей,
+  `doc/ring_sequence.md` / `doc/call_state_diagrams.md` — сценарий звонка,
+  `doc/sleep_work_modes.md` — сон/бодрствование (battery mode),
+  `doc/debug_log_format.md` — формат UART-лога,
+  `doc/intercom_protocol.md` — электрический протокол линии домофона,
+  `doc/zstack-lib.md` — библиотека uтилит, `doc/todo-ai.md` — план доработок,
+  `doc/user_manual.md` — инструкция пользователя.
+  При изменении логики обновлять и `doc/` тоже.
 
 ## Сборка
 - **Реальная прошивка собирается в IAR Embedded Workbench for 8051 v10.40.1**
@@ -25,9 +41,6 @@ Zintercom (DIYRuZ) — прошивка Zigbee-устройства для уп�
 - После изменения `Source/` или `zstack-lib/`: пересобрать в IAR и положить hex в `firmwares/`.
 
 ## Структура
-- **`README.md` — устаревший документ** (информация может быть неактуальна;
-  актуальная документация — `doc/main.md`). Менять `README.md` можно только
-  по явному указанию пользователя.
 - `Source/` — приложение устройства:
   - `OSAL_App.c` — точка входа OSAL, список OSAL-задач
   - `zcl_app.c` / `zcl_app.h` — ZCL-приложение (основная логика: звонок, режимы, LED, пины ANSWER/HANDSET/CATCH)
@@ -39,7 +52,10 @@ Zintercom (DIYRuZ) — прошивка Zigbee-устройства для уп�
 - `converters/DIYRuZ_Zintercom.js` — external converter для zigbee2mqtt
   (`zigbeeModel: DIY_Zintercom`, model `DIYRuZ_Zintercom`)
 - `hardware/` — Gerber, BOM, схема
-- `firmwares/` — готовые прошивки (Router/EndDevice варианты, с PA1/PA2 и RGB)
+- `firmwares/` — готовые прошивки: `Zintercom_Router/EndDevice` (+ `_PA1`/`_PA2` варианты)
+  и `CHDTECH_DEV_End/Router.hex` (dev-плата)
+- `doc/` — документация проекта (см. раздел «Документация»)
+- `zstack-lib.patch` — дамп изменений zstack-lib (см. «Особенности кода»)
 - `CC2530DB/` — настройки проекта IAR Embedded Workbench
 - `*.log` — логи с реального устройства (не код)
 
@@ -47,7 +63,10 @@ Zintercom (DIYRuZ) — прошивка Zigbee-устройства для уп�
 - Изменять файлы можно только в папке проекта. Любые файлы вне папки проекта изменять запрещено.
 - Datasheet сс2530 - doc/swrs081b.pdf
 - 8051 (CC2530): мало RAM, использовать `__xdata`/`__code` аккуратно, избегать динамической памяти.
-- ZigBee End device для работы от батареек. Используется sleep-режим: команды z2m выполняются после пробуждения (кнопка/звонок).
+- ZigBee End device для работы от батареек. Используется sleep-режим: команды z2m выполняются
+  после пробуждения (кнопка/звонок). В Smart sleep устройство периодически опрашивает роутер
+  (`SMART_SLEEP_POLL_RATE`), чтобы получать команды без полного пробуждения;
+  один раз после восстановления сети Smart sleep переприменяется (`APP_SMART_SLEEP_EVT`).
   ZigBee Router для работы от сетевого питания.
 - Общие изменения в `zstack-lib/` затрагивают другие проекты HomeAutomation — быть осторожным.
 - Модуль `zstack-lib` нельзя пушить в оригинал (diyruz/zstack-lib): все изменения

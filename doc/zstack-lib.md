@@ -2,16 +2,16 @@
 
 Git submodule → https://github.com/diyruz/zstack-lib.git
 
-Библиотека общих модулей для проектов HomeAutomation (Zintercom и др.).
+Библиотека общих модулей для проектов DiyRuz (Zintercom и др.).
 В Zintercom включается в сборку `GenericApp.ewp` только часть файлов;
 остальные общие для других проектов и в прошивку не входят.
 
 > **Внимание:** изменения в `zstack-lib/` затрагивают другие проекты
-> HomeAutomation — вносить осторожно. Имя файла `bettery.c` содержит
+> DiyRuz — вносить осторожно. Имя файла `bettery.c` содержит
 > намеренную опечатку — не переименовывать без обновления ссылок.
 >
 > **Модуль `zstack-lib` нельзя пушить в оригинал** (diyruz/zstack-lib) — он общий
-> для проектов HomeAutomation. Все изменения коммитятся только локально в submodule
+> для проектов DiyRuz. Все изменения коммитятся только локально в submodule
 > и сохраняются в `zstack-lib.patch` как часть проекта Zintercom.
 
 ## Локальные изменения: `zstack-lib.patch`
@@ -72,7 +72,7 @@ debugger) и, при `DO_DEBUG_UART`, через UART0 (`vprint` → `HAL_UART_T
 
 ## 2. Файлы вне сборки Zintercom
 
-В библиотеке есть файлы, общие для других проектов HomeAutomation, но не
+В библиотеке есть файлы, общие для других проектов DiyRuz, но не
 включаемые в `GenericApp.ewp`:
 
 - `ds18b20.c` — 1-Wire термосенсор DS18B20;
